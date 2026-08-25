@@ -68,6 +68,7 @@ export default function App() {
           aa={q.get("aa") ?? undefined}
           dof={q.get("dof") ?? undefined}
           exposure={num("ev")}
+          specAA={num("saa")}
           fillOn={num("fill")}
           bounceOn={num("bounce")}
           aoRadius={num("aor")}

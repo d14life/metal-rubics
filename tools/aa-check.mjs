@@ -43,7 +43,7 @@ const browser = await puppeteer.launch({
 async function shoot(file, { scale, aa }) {
   const page = await browser.newPage()
   await page.setViewport({ width: SIZE, height: SIZE, deviceScaleFactor: scale })
-  await page.goto(aa ? URL : `${URL}&aa=0`, { waitUntil: "networkidle2", timeout: 40000 })
+  await page.goto(aa ? URL : `${URL}&saa=0`, { waitUntil: "networkidle2", timeout: 40000 })
   await page
     .waitForFunction(() => (window.__frames || 0) > 40 && window.__settled === true, { timeout: 40000 })
     .catch(() => console.log(`  ${file}: never settled`))
@@ -54,7 +54,7 @@ async function shoot(file, { scale, aa }) {
 
 // 4x, downsampled with a proper filter: this is the reference.
 console.log("rendering 4x reference…")
-await shoot("shots/aa-ref4x.png", { scale: 4, aa: false })
+await shoot("shots/aa-ref4x.png", { scale: 4, aa: true })
 const ref = await sharp("shots/aa-ref4x.png")
   .resize(SIZE * 2, SIZE * 2, { kernel: "lanczos3" })
   .greyscale()
@@ -62,7 +62,7 @@ const ref = await sharp("shots/aa-ref4x.png")
   .toBuffer()
 
 const results = []
-for (const [name, aa] of [["SMAA off", false], ["SMAA on", true]]) {
+for (const [name, aa] of [["spec AA off", false], ["spec AA on", true]]) {
   const file = `shots/aa-${aa ? "on" : "off"}.png`
   console.log(`rendering ${name}…`)
   await shoot(file, { scale: 2, aa })
@@ -87,6 +87,6 @@ const [off, on] = results
 const delta = ((off.rmse - on.rmse) / off.rmse) * 100
 console.log(
   delta > 1
-    ? `\nSMAA is worth it: ${delta.toFixed(1)}% closer to the supersampled truth.`
+    ? `\nSpecular AA is worth it: ${delta.toFixed(1)}% closer to the supersampled truth.`
     : `\nSMAA is NOT earning its place: ${delta.toFixed(1)}% change. Something else is the bottleneck.`
 )

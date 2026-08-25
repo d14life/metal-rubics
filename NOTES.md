@@ -163,7 +163,36 @@ resolution-dependent passes removed:
 | MSAA 4 + SMAA | 4.364 |
 | **MSAA 8, no SMAA** | **3.640** |
 
-**SMAA made it 16.5% WORSE** and was removed. It smears the brick and sand
+**SMAA made it 16.5% WORSE** and was removed.
+
+### The aliasing here is specular, not geometric
+
+That is why an edge detector made it worse. A normal map and a parallax march
+swing the normal wildly inside a single pixel, so a tight highlight lands on
+some pixels and misses their neighbours — the surface sparkles in motion, and
+no amount of edge filtering touches it.
+
+**Geometric specular anti-aliasing** fixes it at the source: treat the variance
+of the normal across a pixel as extra roughness, widening the highlight until it
+covers the footprint. Tokuyoshi/Kaplanyan filtering, injected after
+`normal_fragment_maps` and before the lighting reads `roughnessFactor`.
+
+Swept against a 4x supersampled reference:
+
+| `specAA` | RMSE |
+|---|---|
+| 0 (off) | 2.741 |
+| 0.25 | 2.490 |
+| **0.5** | **2.469** |
+| 1 | 2.484 |
+| 2 | 2.515 |
+| 4 | 2.543 |
+
+A clean minimum at 0.5 — **9.9% closer to supersampled truth than off**.
+
+Progressive accumulation (`SSAARenderPass`/`TAARenderPass`) would converge to
+better AA still, but **it needs a static image and this cube never stops
+moving**. It only applies under `?freeze=1`. It smears the brick and sand
 detail — most of what these faces are — without recovering enough edge to pay
 for it. MSAA works on coverage rather than on the finished image, so it cannot
 smear. (MSAA is back at 4 for cost; 8 is a 2.8% gain not worth the bandwidth.)

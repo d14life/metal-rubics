@@ -90,6 +90,9 @@ const DEFAULT_HDRI = "hdri/photo_studio_01.hdr"
 let MAX_ANISOTROPY = 8
 
 /** Measured by sweeping and looking — see NOTES. */
+/** Strength of the normal-variance term. 0 disables specular AA entirely. */
+const SPEC_AA = 0.5
+
 const AO_RADIUS = 0.5
 const AO_SCALE = 1.6
 const AO_THICKNESS = 0.6
@@ -574,6 +577,7 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
         // Direction TO the key light, in view space — the parallax self-shadow
         // marches towards it and its tangent frame is built in view space too.
         uSunView: { value: new THREE.Vector3(0.4, 0.7, 0.6) },
+        uSpecAA: { value: SPEC_AA },
         uPomLayers: { value: 48 },
     }
     m.userData.grade = u
@@ -586,6 +590,7 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
             `uniform float uSat;
              uniform float uGain;
              uniform float uContrast;
+             uniform float uSpecAA;
              ${POM_GLSL}
              void main() {`
         )
@@ -605,6 +610,37 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
                diffuseColor.rgb = (diffuseColor.rgb - 0.5) * uContrast + 0.5;
                diffuseColor.rgb = max(diffuseColor.rgb * uGain, 0.0);
                diffuseColor.rgb *= pomShade;
+             }`
+        )
+
+        // 2b. Specular anti-aliasing.
+        //
+        // MSAA anti-aliases triangle EDGES. It does nothing about the other
+        // kind of aliasing here, which is specular: a normal map and a parallax
+        // march make the normal swing wildly inside a single pixel, so a tight
+        // highlight lands on some pixels and misses their neighbours, and the
+        // surface sparkles as it moves. That is also why SMAA measured WORSE
+        // than nothing — it is an edge detector, and these are not edges.
+        //
+        // The fix is to treat the variation of the normal across a pixel as
+        // extra roughness: where the normal changes fast, widen the highlight
+        // until it covers the whole footprint. Tokuyoshi/Kaplanyan geometric
+        // filtering — and unlike progressive accumulation it works on a moving
+        // object, which this one always is.
+        //
+        // Injected after `normal_fragment_maps`, where the normal is final, and
+        // before `lights_physical_fragment` reads `roughnessFactor`.
+        shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <normal_fragment_maps>",
+            `#include <normal_fragment_maps>
+             {
+               vec3 dndx = dFdx(normal);
+               vec3 dndy = dFdy(normal);
+               float variance = uSpecAA * (dot(dndx, dndx) + dot(dndy, dndy));
+               // Capped, or a silhouette pixel turns the surface to mud.
+               float kernelRoughness = min(2.0 * variance, 0.18);
+               roughnessFactor = sqrt(min(1.0,
+                 roughnessFactor * roughnessFactor + kernelRoughness));
              }`
         )
 
@@ -668,7 +704,7 @@ class FaceMaterial {
         })
     }
 
-    apply(set: FaceSet, animated: AnimatedMaps[], dispScale = 1, pomScale = 1) {
+    apply(set: FaceSet, animated: AnimatedMaps[], dispScale = 1, pomScale = 1, specAA = SPEC_AA) {
         if (set.slug !== this.slug) {
             this.loadPack(set)
             this.slug = set.slug
@@ -683,6 +719,7 @@ class FaceMaterial {
             g.uContrast.value = set.contrast
             g.uPomScale.value = (set.pom ?? 0) * pomScale
             g.uPomShadow.value = set.pomShadow ?? 0.4
+            g.uSpecAA.value = specAA
         }
 
         // Keep the surface above what a 64-face PMREM probe can express; below
@@ -806,11 +843,12 @@ function makeFaceMaterials(
     animated: AnimatedMaps[],
     sets: FaceSet[],
     dispScale = 1,
-    pomScale = 1
+    pomScale = 1,
+    specAA = SPEC_AA
 ): { materials: THREE.MeshPhysicalMaterial[]; faces: FaceMaterial[] } {
     const faces = sets.map((set) => {
         const f = new FaceMaterial(env)
-        f.apply(set, animated, dispScale, pomScale)
+        f.apply(set, animated, dispScale, pomScale, specAA)
         return f
     })
     const body = new THREE.MeshPhysicalMaterial({
@@ -1026,6 +1064,8 @@ type Config = {
     dof?: string
     /** Exposure in stops, overriding EXPOSURE_EV. */
     exposure?: number
+    /** Specular AA strength. 0 disables it, for measurement. */
+    specAA?: number
     /** Fill-light level. A studio rig without a fill has no shadow detail. */
     fillOn?: number
     /** Floor bounce level — the one genuinely indirect light in the scene. */
@@ -1231,7 +1271,7 @@ class MetallicCubeScene {
     private buildFaceMaterials() {
         if (!this.env) return
         const sets = (this.cfg.faceSets ?? DEFAULT_FACE_SETS) as FaceSet[]
-        const built = makeFaceMaterials(this.env, this.animated, sets, this.cfg.disp ?? 1, this.cfg.pom ?? 1)
+        const built = makeFaceMaterials(this.env, this.animated, sets, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA)
         this.faceMaterials = built.materials
         this.faceMats = built.faces
     }
@@ -1246,7 +1286,7 @@ class MetallicCubeScene {
         // Anything that moved under the old sets is dropped first, or a pack
         // swapped from flowing to still would keep drifting forever.
         this.animated.length = 0
-        sets.forEach((set, i) => this.faceMats[i]?.apply(set, this.animated, this.cfg.disp ?? 1, this.cfg.pom ?? 1))
+        sets.forEach((set, i) => this.faceMats[i]?.apply(set, this.animated, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA))
     }
 
     /**
@@ -2200,6 +2240,8 @@ interface MetallicCubeProps {
     aa?: string
     dof?: string
     exposure?: number
+    /** Specular AA strength. 0 disables it, for measurement. */
+    specAA?: number
     fillOn?: number
     bounceOn?: number
     aoRadius?: number
@@ -2243,6 +2285,7 @@ export default function MetallicCube(props: MetallicCubeProps) {
         aa,
         dof,
         exposure,
+        specAA,
         fillOn,
         bounceOn,
         aoRadius,
@@ -2284,6 +2327,7 @@ export default function MetallicCube(props: MetallicCubeProps) {
         aa,
         dof,
         exposure,
+        specAA,
         fillOn,
         bounceOn,
         aoRadius,
@@ -2353,6 +2397,7 @@ export default function MetallicCube(props: MetallicCubeProps) {
         aa,
         dof,
         exposure,
+        specAA,
         fillOn,
         bounceOn,
         aoRadius,
