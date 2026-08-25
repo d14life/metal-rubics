@@ -345,13 +345,15 @@ function loadMap(
     slug: string,
     name: string,
     isColour: boolean,
-    repeat: number
+    repeat: number,
+    /** Height maps opt out — see below. */
+    anisotropy = MAX_ANISOTROPY
 ): THREE.Texture {
     const t = loader.load(assetUrl(`textures/${slug}/${name}.webp`))
     t.colorSpace = isColour ? THREE.SRGBColorSpace : THREE.NoColorSpace
     t.wrapS = t.wrapT = THREE.RepeatWrapping
     t.repeat.set(repeat, repeat)
-    t.anisotropy = MAX_ANISOTROPY
+    t.anisotropy = anisotropy
     return t
 }
 
@@ -756,7 +758,15 @@ class FaceMaterial {
         const roughnessMap = loadMap(loader, set.slug, "roughness", false, set.repeat)
         const normalMap = loadMap(loader, set.slug, "normal", false, set.repeat)
         const aoMap = loadMap(loader, set.slug, "ao", false, set.repeat)
-        const displacementMap = loadMap(loader, set.slug, "height", false, set.repeat)
+        // Anisotropy 1 on the height map, deliberately.
+        //
+        // Anisotropic filtering multiplies the cost of every fetch, and the
+        // parallax march reads THIS map 22 times per pixel (16 for the view ray
+        // plus 6 for the shadow ray) — so 16x anisotropy here means up to 352
+        // filtered taps per covered pixel, for a map whose only job is to
+        // answer "how deep". The albedo, normal, roughness and AO keep full
+        // anisotropy: they are what is actually seen at grazing angles.
+        const displacementMap = loadMap(loader, set.slug, "height", false, set.repeat, 1)
         // Bound unconditionally: the baker writes a black map for dielectric
         // packs, so the MAP decides whether a surface is metal rather than a
         // per-pack guess. Without this a gold pack renders as cream paint,

@@ -1,0 +1,20 @@
+{
+  "slug": "ph-denmin_fabric_02",
+  "src": "ph",
+  "id": "denmin_fabric_02",
+  "name": "Denim Fabric 02",
+  "category": "Textiles & Leather",
+  "mm": 100.00000149011612,
+  "link": "https://polyhaven.com/a/denmin_fabric_02",
+  "author": "Rob Tuytel",
+  "maps": {
+    "color": "textures/ph-denmin_fabric_02/color.webp",
+    "roughness": "textures/ph-denmin_fabric_02/roughness.webp",
+    "normal": "textures/ph-denmin_fabric_02/normal.webp",
+    "ao": "textures/ph-denmin_fabric_02/ao.webp",
+    "height": "textures/ph-denmin_fabric_02/height.webp",
+    "metalness": "textures/ph-denmin_fabric_02/metalness.webp"
+  },
+  "bytes": 2015164,
+  "syntheticMetalness": true
+}

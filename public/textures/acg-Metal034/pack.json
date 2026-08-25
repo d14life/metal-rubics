@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Metal034",
+  "src": "acg",
+  "id": "Metal034",
+  "name": "Metal 034",
+  "category": "Metal",
+  "mm": null,
+  "link": "https://ambientcg.com/a/Metal034",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Metal034/color.webp",
+    "roughness": "textures/acg-Metal034/roughness.webp",
+    "normal": "textures/acg-Metal034/normal.webp",
+    "height": "textures/acg-Metal034/height.webp",
+    "metalness": "textures/acg-Metal034/metalness.webp",
+    "ao": "textures/acg-Metal034/ao.webp"
+  },
+  "bytes": 547540,
+  "derivedAO": true
+}

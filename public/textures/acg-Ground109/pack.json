@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Ground109",
+  "src": "acg",
+  "id": "Ground109",
+  "name": "Ground 109",
+  "category": "Ground",
+  "mm": 280,
+  "link": "https://ambientcg.com/a/Ground109",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Ground109/color.webp",
+    "roughness": "textures/acg-Ground109/roughness.webp",
+    "normal": "textures/acg-Ground109/normal.webp",
+    "ao": "textures/acg-Ground109/ao.webp",
+    "height": "textures/acg-Ground109/height.webp",
+    "metalness": "textures/acg-Ground109/metalness.webp"
+  },
+  "bytes": 1307476,
+  "syntheticMetalness": true
+}
