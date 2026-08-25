@@ -1623,11 +1623,23 @@ class MetallicCubeScene {
         this.gtao.blendIntensity = cfg.aoScale ?? AO_SCALE
         this.gtao.output =
             cfg.ao === "view" ? GTAOPass.OUTPUT.Denoise
-            : cfg.ao === "0" ? GTAOPass.OUTPUT.Off
-            : GTAOPass.OUTPUT.Default
-        // Back ON by default: with the G-buffer prepass gone it no longer
-        // costs a per-mesh draw call, only a fullscreen pass and its denoise.
-        this.gtao.enabled = cfg.ao !== "0"
+            : cfg.ao === "1" ? GTAOPass.OUTPUT.Default
+            : GTAOPass.OUTPUT.Off
+        // OFF by default, on the evidence.
+        //
+        // Making it cheap (4 draw calls instead of 166) was the easy half; it
+        // still had to earn its place and it does not. Reconstructing normals
+        // from depth breaks down on thin geometry, and this object is mostly
+        // thin geometry — 54 tile rims and the gaps between them. The result is
+        // a hard black band along every tile edge that reads as a rendering
+        // error, not as occlusion. Measured on a gap crop: 12% of pixels
+        // crushed below luma 40 with it on, 5.6% with it off, and TIGHTENING
+        // the radius made it worse (13.3% at 0.12, 13.7% at 0.25) rather than
+        // better.
+        //
+        // Within-surface occlusion is already handled properly by each pack's
+        // own AO map. `?ao=1` for the comparison.
+        this.gtao.enabled = cfg.ao === "1"
     }
 
     /**
