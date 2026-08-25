@@ -634,6 +634,110 @@ node tools/edge-angles.mjs          # every angle that has hidden a bug
 node tools/bleed-count.mjs 0 1      # the bleed as a number
 ```
 
+## v2 — the still frame is traced
+
+The handbook's answer to "near-offline quality with an interactive camera" is
+not a better raster: it is to stop choosing between quality and interactivity
+and **schedule** them. Nobody judges an image while they are dragging it, so the
+only frame worth spending real light transport on is the one they stopped on.
+
+v2 does exactly that. While anything moves it runs v1's raster pipeline
+untouched; when everything comes to rest it accumulates path-traced samples into
+the same canvas. `?pt=1` turns it on in v1's page; `v2.html` is the build.
+
+Movement is detected from the POSE, not from a list of things that might have
+moved. An accumulation buffer is valid only while the world is identical, and
+every bug of that kind comes from a motion source nobody declared — an easing
+tail, a spring settling, a texture still drifting. Comparing the pose each frame
+cannot miss one.
+
+### Measured
+
+| | RMSE vs the converged frame |
+|---|---|
+| raster | **30.2** |
+| 1 sample | 24.0 |
+| 16 samples | 12.9 |
+| 65 samples | 6.8 |
+| 257 samples | 0 (reference) |
+
+Accumulation runs at **~10.7 samples/s at 900x820** on a Radeon RX 6650 XT, so a
+recognisable frame lands in about a second and a clean one in ten.
+
+### What it gains, and the one thing it loses
+
+The tracer reads `map`, `normalMap`, `roughnessMap`, `metalnessMap`, clearcoat
+and sheen out of each material and traces with its own shader. It never runs
+`onBeforeCompile`, so **the parallax march does not exist in a traced frame.**
+That was expected to be the cost. Rendered and compared, it mostly is not:
+
+- Sand and lava read as MORE three-dimensional traced than rastered, not less.
+  Real soft shadowing conveys form better than a 16-step march with a single
+  self-shadow ray. Parallax is a *motion* cue, and a still frame cannot show it.
+- Occlusion between cubelets is traced instead of guessed. This is the thing
+  screen-space AO was removed from v1 for failing at — it drew a hard black band
+  at every tile edge because a screen-space method cannot tell a 3 mm gap from a
+  silhouette. A ray either reaches the sky or it does not.
+- The contact shadow is real, so the fake blob under the object is switched off.
+- Floor bounce is real, so the hemisphere light standing in for it is dropped.
+
+### Four silent failures, none of which errored
+
+Every one compiled, threw nothing, and produced a wrong or absent image.
+
+**1. PMREM output is not an environment the tracer can read.** It importance-
+samples the environment and needs the ORIGINAL equirectangular pixels; PMREM
+output is a packed, prefiltered atlas built for a raster lookup, with no
+`.image.data`. It throws inside `updateEnvironment`. The raw equirect is now kept
+alive on the PMREM result's `userData` instead of being disposed.
+
+**2. The compile gate never opens.** `PathTracingRenderer.update()` refuses to
+run while `isCompiling`, driven by `renderer.compileAsync()`. On this machine
+that promise never resolves — measured zero recompilation events with
+`isCompiling` still true after 20 s, no shader error, and
+`KHR_parallel_shader_compile` present. The tracer renders nothing at all,
+forever, in silence. Polling `COMPLETION_STATUS_KHR` by hand inherits the same
+blindness: the driver simply never answers.
+
+Clearing the gate at once is the obvious fix and the wrong one — the first
+`update()` then compiles synchronously. Leaving it alone for 75 s and clearing it
+after gave a first `update()` of **1 ms**, proving the driver HAD finished all
+along and only the reporting was broken. There is no signal to gate on, so the
+wait is bounded at 240 frames and then forced, with one frame of notice first so
+the readout can paint "preparing" before the main thread stops.
+
+Cost of that forced compile, measured as the longest the page went without
+painting: **18.7 s cold, 0.87 s warm.** ANGLE caches the program on disk, so it
+is once per machine, not once per visit. It is not hidden and should not be.
+
+**3. Multi-material meshes collapse to one material.** The tracer merges the
+scene into one buffer and writes the material id as a PER-VERTEX attribute. Each
+cubelet here is one mesh with seven materials split by geometry groups, and the
+merge produced 28 groups for 28 objects — the vertex histogram showed four whole
+cubelets sharing each id. On screen: a different world on every cubelet and a
+grass-green floor, because even the ground plane had been handed a face material.
+The traced scene is now built separately with every group promoted to its own
+mesh. It costs no draw calls, because a geometry group was already a draw call.
+
+**4. Shared vertices bleed materials across groups** — the same per-vertex
+attribute again, at the source. A chamfer vertex belongs to both a face and the
+body, so whichever group is written last wins it. The traced build splits
+vertices per triangle first.
+
+### A correction to an earlier note
+
+This file previously recorded that performance could not be measured because the
+headless harness ran on SwiftShader. **That was wrong.** Probing
+`WEBGL_debug_renderer_info` reports `ANGLE (AMD, Radeon RX 6650 XT, D3D11)` —
+the harness has been on the real GPU all along. `--enable-unsafe-swiftshader` is
+a permission to fall back, not an instruction to. Whatever makes `tools/perf.mjs`
+report ~5.5 ms for every configuration, it is not that.
+
+```bash
+node tools/trace-check.mjs --samples 1,16,64,256   # convergence, gated on sample count
+node tools/trade-check.mjs                         # what tracing gains and costs
+```
+
 ## The harness
 
 ```bash

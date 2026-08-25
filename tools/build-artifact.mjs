@@ -19,7 +19,8 @@ import path from "node:path"
 const run = promisify(execFile)
 const ROOT = path.resolve(import.meta.dirname, "..")
 const DIST = path.join(ROOT, "dist")
-const OUT = path.join(ROOT, "artifact", "metal-rubics.html")
+const V2 = process.argv.includes("--v2")
+const OUT = path.join(ROOT, "artifact", V2 ? "metal-rubics-v2.html" : "metal-rubics.html")
 
 // Only what the six shipping faces actually reference. The picker is compiled
 // out of the build, so the other baked packs are not needed.
@@ -36,7 +37,12 @@ async function dataUri(file) {
 }
 
 console.log("building…")
-await run("npx", ["vite", "build"], { cwd: ROOT, shell: true, timeout: 300000 })
+await run("npx", ["vite", "build"], {
+  cwd: ROOT,
+  shell: true,
+  timeout: 300000,
+  env: { ...process.env, ARTIFACT_ENTRY: V2 ? "v2.html" : "index.html" },
+})
 
 // --- collect every asset the renderer will ask for ------------------------
 const assets = {}
@@ -56,7 +62,10 @@ assets[HDRI] = await dataUri(hdrFile)
 raw += (await stat(hdrFile)).size
 
 // --- inline the bundle ----------------------------------------------------
-let html = await readFile(path.join(DIST, "index.html"), "utf8")
+// Two entries now: v1 and the path-traced v2. They bundle to separate
+// self-contained files so the two can be opened side by side.
+const ENTRY = V2 ? "v2.html" : "index.html"
+let html = await readFile(path.join(DIST, ENTRY), "utf8")
 
 const cssFiles = [...html.matchAll(/<link[^>]+href="\/?([^"]+\.css)"[^>]*>/g)]
 for (const [tag, href] of cssFiles) {

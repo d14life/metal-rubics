@@ -14,7 +14,7 @@ const COPY = {
 const q = new URLSearchParams(location.search)
 const num = (k: string, d?: number) => (q.has(k) ? Number(q.get(k)) : d)
 
-export default function App() {
+export default function App({ v2 = false }: { v2?: boolean }) {
   const [lang, setLang] = useState<"ru" | "en">("ru")
   const [sets, setSets] = useState<FaceSet[]>(DEFAULT_FACE_SETS as FaceSet[])
   // `?hdri=none` falls back to the painted gradient, which is the A/B that
@@ -79,6 +79,10 @@ export default function App() {
           bloomThreshold={num("bloomt")}
           tonemap={q.get("tm") ?? undefined}
           bevel={num("bevel")}
+          pathTrace={v2 || q.get("pt") === "1"}
+          ptBounces={num("ptb")}
+          ptSamples={num("pts")}
+          ptScale={num("ptr")}
           fillOn={num("fill")}
           bounceOn={num("bounce")}
           aoRadius={num("aor")}
@@ -105,6 +109,7 @@ export default function App() {
           it to mush while a 2x render keeps it at full strength. Any metric
           comparing the two then measures grain, not the render. That
           invalidated an anti-aliasing measurement before it was noticed. */}
+      {(v2 || q.get("pt") === "1") && <TraceHud />}
       {q.get("fx") !== "0" && <div className="vignette" aria-hidden="true" />}
       {q.get("fx") !== "0" && <div className="grain" aria-hidden="true" />}
 
@@ -128,5 +133,39 @@ export default function App() {
         />
       )}
     </main>
+  )
+}
+
+/**
+ * Sample counter for the traced frame.
+ *
+ * Without it the hybrid is invisible: the image simply gets quietly better and
+ * a viewer cannot tell whether anything is happening, or whether it has
+ * finished. Showing the count also makes the demo falsifiable — if it says
+ * converged and the image is still noisy, the claim is wrong on its face.
+ */
+function TraceHud() {
+  const [pt, setPt] = useState<{ tracing: boolean; samples: number; converged: boolean; preparing: boolean } | null>(null)
+  useEffect(() => {
+    let id = 0
+    const tick = () => {
+      setPt((window as any).__pt ?? null)
+      id = requestAnimationFrame(tick)
+    }
+    id = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(id)
+  }, [])
+  if (!pt) return null
+  return (
+    <div className="trace-hud" data-state={pt.preparing ? "prep" : pt.converged ? "done" : pt.tracing ? "tracing" : "raster"}>
+      <span className="dot" aria-hidden="true" />
+      {pt.preparing
+        ? "preparing renderer · first visit only"
+        : pt.tracing
+          ? pt.converged
+            ? `converged · ${pt.samples} samples`
+            : `tracing · ${pt.samples}`
+          : "raster · drag to move"}
+    </div>
   )
 }

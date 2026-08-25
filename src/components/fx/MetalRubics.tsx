@@ -18,6 +18,7 @@ import {
 } from "motion/react"
 import * as THREE from "three"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
+import type { PathTraceLayer } from "../../v2/PathTraceLayer"
 // Mandatory: without this every RectAreaLight renders pure black, silently.
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js"
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js"
@@ -391,8 +392,13 @@ function loadHdriEnv(renderer: THREE.WebGLRenderer, file: string): Promise<THREE
                 tex.mapping = THREE.EquirectangularReflectionMapping
                 const pmrem = new THREE.PMREMGenerator(renderer)
                 const env = pmrem.fromEquirectangular(tex).texture
+                // A path tracer needs the ORIGINAL equirectangular texture,
+                // not this PMREM result: PMREM output is a packed, prefiltered
+                // atlas built for a raster lookup, and importance-sampling it
+                // requires the real pixels. Keeping it costs one texture and is
+                // the difference between the tracer running and throwing.
+                env.userData.equirect = tex
                 pmrem.dispose()
-                tex.dispose()
                 resolve(env)
             },
             undefined,
@@ -507,8 +513,9 @@ function makeIceStudioEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
 
     const pmrem = new THREE.PMREMGenerator(renderer)
     const env = pmrem.fromEquirectangular(tex).texture
+    // Kept, not disposed: see the note in loadHdriEnv.
+    env.userData.equirect = tex
     pmrem.dispose()
-    tex.dispose()
     return env
 }
 
@@ -543,8 +550,8 @@ function makeStudioEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
 
     const pmrem = new THREE.PMREMGenerator(renderer)
     const env = pmrem.fromEquirectangular(equirect).texture
+    env.userData.equirect = equirect
     pmrem.dispose()
-    equirect.dispose()
     return env
 }
 
@@ -1452,6 +1459,14 @@ type Config = {
     tonemap?: string
     /** How much of the chamfer the tile covers. Lower = tile reaches further. */
     bevel?: number
+    /**
+     * v2: accumulate a path-traced frame once everything comes to rest.
+     * Off by default, so v1 renders byte-identically.
+     */
+    pathTrace?: boolean
+    ptBounces?: number
+    ptSamples?: number
+    ptScale?: number
     /** Which view transform. AgX is muted by design; Neutral keeps chroma. */
     /** Fill-light level. A studio rig without a fill has no shadow detail. */
     fillOn?: number
@@ -1545,6 +1560,10 @@ class MetallicCubeScene {
     private contact: THREE.Mesh | null = null
     private composer: EffectComposer | null = null
     private bokeh: BokehPass | null = null
+    private tracer: PathTraceLayer | null = null
+    /** Last frame's pose, so ANY movement invalidates the accumulation. */
+    private lastPose: number[] = []
+    private tracing = false
     private age = 0
     private stats: Record<string, unknown> = {}
     private frames = 0
@@ -1650,6 +1669,19 @@ class MetallicCubeScene {
         this.applyShading()
         this.bindEvents()
         if (cfg.colorMode === "metallic") this.ensureMatcap()
+        if (cfg.pathTrace && cfg.colorMode === "materials") {
+            // Dynamic, so v1 does not ship 206 KB of path tracer it never runs.
+            // Nothing waits on this: until it lands, the raster path is what
+            // was going to run anyway.
+            void import("../../v2/PathTraceLayer").then(({ PathTraceLayer }) => {
+                if (this.disposed) return
+                this.tracer = new PathTraceLayer(this.renderer, this.scene, this.camera, {
+                    bounces: cfg.ptBounces,
+                    maxSamples: cfg.ptSamples,
+                    renderScale: cfg.ptScale,
+                })
+            })
+        }
     }
 
     /**
@@ -1835,7 +1867,7 @@ class MetallicCubeScene {
                         k === grid - 1
                     if (!onShell) continue
 
-                    const geometry = new RoundedBoxGeometry(
+                    let geometry: THREE.BufferGeometry = new RoundedBoxGeometry(
                         side,
                         side,
                         side,
@@ -1858,6 +1890,24 @@ class MetallicCubeScene {
                             centreOf(j, grid),
                             centreOf(k, grid),
                         ])
+                        // The path tracer writes its material index as a
+                        // PER-VERTEX attribute, but this geometry groups by
+                        // rewriting the INDEX buffer, so one vertex is shared
+                        // between a face and the body wherever the chamfer
+                        // meets the flat. Whichever group is written last then
+                        // wins that vertex, and materials bleed across faces:
+                        // measured as the wrong world on nearly every face and
+                        // solid black — the body material — on several.
+                        //
+                        // Splitting the vertices gives every triangle its own
+                        // three, so no vertex can belong to two groups. It
+                        // costs about 6x the vertices on a mesh that is already
+                        // trivial, and only in the traced build.
+                        if (this.cfg.pathTrace) {
+                            const split = geometry.toNonIndexed()
+                            geometry.dispose()
+                            geometry = split
+                        }
                     }
                     this.geometries.push(geometry)
                     const mesh = new THREE.Mesh(geometry, material)
@@ -2580,7 +2630,18 @@ sun.shadow.mapSize.set(2048, 2048)
             const target = MetallicCubeScene.REST_AX +
                 (MetallicCubeScene.VIEW_AX - MetallicCubeScene.REST_AX) * ease
             this.ax += (target - this.ax) * Math.min(1, dt * 2.2)
-            if (settled) {
+            if (this.cfg.pathTrace) {
+                // v2 has to come to REST for the accumulation to be worth
+                // anything, so it eases to a designed pose instead of turning
+                // for ever. This is the same three-quarter angle `freeze=1`
+                // holds — the one every comparison sheet in this project was
+                // shot at — so v1 and v2 stay directly comparable, and it
+                // stops the object settling square-on to the camera, which is
+                // the one angle that hides the whole shape.
+                const restAy = 0.62 + THREE.MathUtils.degToRad((this.cfg.rotation?.y ?? 11) - 11)
+                this.ay += (restAy - this.ay) * Math.min(1, dt * 1.6)
+            }
+            if (settled && !this.cfg.pathTrace) {
                 const rot = this.cfg.rotation
                 const k = 0.06
                 this.ay += clampSpin(rot?.y) * k * dt * ease
@@ -2598,7 +2659,7 @@ sun.shadow.mapSize.set(2048, 2048)
         // A/B of an anti-aliasing setting was really an A/B of where the ripples
         // had got to. A worst-pixel difference of 222 on a supposedly identical
         // pose is what gave it away.
-        if (this.animated.length && !this.cfg.freeze) {
+        if (this.animated.length && !this.cfg.freeze && !this.tracing) {
             for (const a of this.animated) {
                 for (const t of a.maps) {
                     t.offset.x = (t.offset.x + a.v[0] * dt) % 1
@@ -2607,7 +2668,7 @@ sun.shadow.mapSize.set(2048, 2048)
             }
         }
 
-        if (settled && this.cfg.scramble !== false && !this.cfg.freeze &&
+        if (settled && !this.cfg.pathTrace && this.cfg.scramble !== false && !this.cfg.freeze &&
             !this.turn && !this.turnControls)
             this.pickMove()
 
@@ -2615,8 +2676,50 @@ sun.shadow.mapSize.set(2048, 2048)
         // anything moves. Refresh it immediately before the draw.
         this.updateSunUniform()
 
-        if (this.composer) this.composer.render()
-        else this.renderer.render(this.scene, this.camera)
+        // --- the hybrid -------------------------------------------------
+        //
+        // Quality and interactivity are scheduled, not traded. While anything
+        // moves the raster pipeline runs untouched; the frame a viewer actually
+        // stops on gets real light transport spent on it.
+        //
+        // Movement is detected from the POSE rather than from a list of things
+        // that might have moved. An accumulation buffer is only valid while the
+        // world is identical, and every bug of this kind comes from a motion
+        // source nobody remembered to declare — an easing tail, a spring
+        // settling, a texture still drifting. Comparing the pose cannot miss one.
+        if (this.tracer) {
+            const pose = [
+                this.ax, this.ay, this.az,
+                this.group.position.y,
+                this.camera.position.z,
+                this.isDragging ? 1 : 0,
+                this.turn ? 1 : 0,
+                // The intro is motion even when the numbers happen to match.
+                this.age < REST_SECONDS + RISE_SECONDS + 0.2 ? this.age : 0,
+            ]
+            const moved =
+                pose.length !== this.lastPose.length ||
+                pose.some((v, k) => Math.abs(v - this.lastPose[k]) > 1e-7)
+            this.lastPose = pose
+            if (moved) this.tracer.invalidate()
+            this.tracing = !moved
+        }
+
+        if (this.tracing && this.tracer) {
+            // The fake contact blob is a stand-in for a shadow we could not
+            // afford. Traced, the shadow is real, so the stand-in has to go or
+            // it doubles up as a dark disc.
+            if (this.contact) this.contact.visible = false
+            if (!this.tracer.renderSample()) {
+                if (this.contact) this.contact.visible = true
+                if (this.composer) this.composer.render()
+                else this.renderer.render(this.scene, this.camera)
+            }
+        } else {
+            if (this.contact) this.contact.visible = true
+            if (this.composer) this.composer.render()
+            else this.renderer.render(this.scene, this.camera)
+        }
         this.frames++
         if (typeof window !== "undefined") {
             const info = this.renderer.info
@@ -2624,6 +2727,14 @@ sun.shadow.mapSize.set(2048, 2048)
             w.__frames = this.frames
             // the harness waits on this, so it never shoots mid-rise
             w.__settled = this.age > REST_SECONDS + RISE_SECONDS + 0.4
+            w.__pt = this.tracer
+                ? {
+                      tracing: this.tracing,
+                      preparing: this.tracer.preparing,
+                      samples: this.tracer.samples,
+                      converged: this.tracer.converged,
+                  }
+                : null
             // Geometry cost, measured rather than assumed. A sweep over
             // tessellation is meaningless without it: four identical frames
             // could mean the setting does nothing, or that it never arrived.
@@ -2704,6 +2815,11 @@ interface MetallicCubeProps {
     tonemap?: string
     /** How much of the chamfer the tile covers. Lower = tile reaches further. */
     bevel?: number
+    /** v2: converge a path-traced frame once the object comes to rest. */
+    pathTrace?: boolean
+    ptBounces?: number
+    ptSamples?: number
+    ptScale?: number
     fillOn?: number
     bounceOn?: number
     aoRadius?: number
@@ -2758,6 +2874,10 @@ export default function MetallicCube(props: MetallicCubeProps) {
         bloomThreshold,
         tonemap,
         bevel,
+        pathTrace,
+        ptBounces,
+        ptSamples,
+        ptScale,
         fillOn,
         bounceOn,
         aoRadius,
@@ -2810,6 +2930,10 @@ export default function MetallicCube(props: MetallicCubeProps) {
         bloomThreshold,
         tonemap,
         bevel,
+        pathTrace,
+        ptBounces,
+        ptSamples,
+        ptScale,
         fillOn,
         bounceOn,
         aoRadius,
@@ -2890,6 +3014,10 @@ export default function MetallicCube(props: MetallicCubeProps) {
         bloomThreshold,
         tonemap,
         bevel,
+        pathTrace,
+        ptBounces,
+        ptSamples,
+        ptScale,
         fillOn,
         bounceOn,
         aoRadius,
