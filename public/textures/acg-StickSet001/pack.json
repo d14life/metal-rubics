@@ -1,0 +1,21 @@
+{
+  "slug": "acg-StickSet001",
+  "src": "acg",
+  "id": "StickSet001",
+  "name": "Stick Set 001",
+  "category": "Stick Set",
+  "mm": null,
+  "link": "https://ambientcg.com/a/StickSet001",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-StickSet001/color.webp",
+    "roughness": "textures/acg-StickSet001/roughness.webp",
+    "normal": "textures/acg-StickSet001/normal.webp",
+    "height": "textures/acg-StickSet001/height.webp",
+    "metalness": "textures/acg-StickSet001/metalness.webp",
+    "ao": "textures/acg-StickSet001/ao.webp"
+  },
+  "bytes": 166264,
+  "syntheticMetalness": true,
+  "derivedAO": true
+}

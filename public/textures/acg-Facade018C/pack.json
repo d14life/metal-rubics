@@ -1,0 +1,19 @@
+{
+  "slug": "acg-Facade018C",
+  "src": "acg",
+  "id": "Facade018C",
+  "name": "Facade 018 C",
+  "category": "Facade",
+  "mm": 1300,
+  "link": "https://ambientcg.com/a/Facade018C",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Facade018C/color.webp",
+    "roughness": "textures/acg-Facade018C/roughness.webp",
+    "normal": "textures/acg-Facade018C/normal.webp",
+    "ao": "textures/acg-Facade018C/ao.webp",
+    "height": "textures/acg-Facade018C/height.webp",
+    "metalness": "textures/acg-Facade018C/metalness.webp"
+  },
+  "bytes": 835308
+}

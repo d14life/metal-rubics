@@ -110,6 +110,25 @@ essentially zero — the faces cannot see each other. The only GI worth having
 here is cube<->floor, which is what the hemisphere bounce approximates. A
 screen-space or ray-traced GI pass would buy almost nothing on this shape.
 
+## Ambient occlusion for 4 draw calls instead of 166
+
+`GTAOPass` builds its own G-buffer by setting `scene.overrideMaterial` and
+**re-rendering the entire scene** (`GTAOPass.js:502-505`) — one extra draw call
+per mesh. That was the whole reason AO looked unaffordable here.
+
+`setGBuffer(depthTexture)` sets `_renderGBuffer = false` (line 310) and skips
+that pass. Passing **no** normal texture then compiles the AO shader to
+reconstruct normals from depth — the same trick a deferred renderer uses to
+avoid storing a normal buffer at all.
+
+| | draw calls with AO | without | AO costs |
+|---|---|---|---|
+| own G-buffer prepass | 492 | 326 | **166** |
+| depth texture, normals from depth | 330 | 326 | **4** |
+
+AO contribution measured 0.977 mean pixel difference. It is on by default again;
+`?ao=0` kills it, `?ao=view` shows the raw buffer.
+
 ## Cost
 
 | | before | after |

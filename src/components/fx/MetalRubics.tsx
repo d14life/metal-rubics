@@ -1305,12 +1305,11 @@ class MetallicCubeScene {
         this.gtao.blendIntensity = cfg.aoScale ?? AO_SCALE
         this.gtao.output =
             cfg.ao === "view" ? GTAOPass.OUTPUT.Denoise
-            : cfg.ao === "1" ? GTAOPass.OUTPUT.Default
-            : GTAOPass.OUTPUT.Off
-        // Default OFF. Measured contribution: 0.53 mean pixel difference —
-        // real but slight — against 166 of the 492 draw calls plus two extra
-        // scene renders per frame. `?ao=1` brings it back.
-        this.gtao.enabled = cfg.ao === "1"
+            : cfg.ao === "0" ? GTAOPass.OUTPUT.Off
+            : GTAOPass.OUTPUT.Default
+        // Back ON by default: with the G-buffer prepass gone it no longer
+        // costs a per-mesh draw call, only a fullscreen pass and its denoise.
+        this.gtao.enabled = cfg.ao !== "0"
     }
 
     /**
@@ -1789,7 +1788,22 @@ sun.shadow.mapSize.set(2048, 2048)
      * and no amount of material work recovers it.
      */
     private buildComposer() {
+        // A depth texture on the composer target is what makes AO affordable.
+        //
+        // Left to itself, GTAOPass sets `scene.overrideMaterial` and RE-RENDERS
+        // the entire scene to build its own depth+normal G-buffer — one extra
+        // draw call per mesh, which is where a third of this scene's draw calls
+        // were going. Handing it a depth texture sets `_renderGBuffer = false`
+        // (GTAOPass.js:310) and skips that pass entirely; passing NO normal
+        // texture then compiles the AO shader to reconstruct normals from depth
+        // instead, which is the same trick a deferred renderer uses to avoid
+        // storing a normal buffer at all.
+        const depthTexture = new THREE.DepthTexture(1, 1)
+        depthTexture.format = THREE.DepthFormat
+        depthTexture.type = THREE.UnsignedIntType
+
         const target = new THREE.WebGLRenderTarget(1, 1, {
+            depthTexture,
             type: THREE.HalfFloatType,
             format: THREE.RGBAFormat,
             // 4. 8 measured 2.8% closer to a supersampled reference, which is
@@ -1813,6 +1827,8 @@ sun.shadow.mapSize.set(2048, 2048)
         // separates a raster render from something that looks path-traced, and
         // it is the reason the gaps in a Blender render look deep.
         const gtao = new GTAOPass(this.scene, this.camera, this.width, this.height)
+        // Depth only — no normal texture, so normals are reconstructed.
+        gtao.setGBuffer(depthTexture, undefined)
         gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 4, radiusExponent: 1, rings: 2, samples: 16 })
         composer.addPass(gtao)
         this.gtao = gtao

@@ -1,0 +1,19 @@
+{
+  "slug": "acg-MetalPlates016B",
+  "src": "acg",
+  "id": "MetalPlates016B",
+  "name": "Metal Plates 016 B",
+  "category": "Metal Plates",
+  "mm": null,
+  "link": "https://ambientcg.com/a/MetalPlates016B",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-MetalPlates016B/color.webp",
+    "roughness": "textures/acg-MetalPlates016B/roughness.webp",
+    "normal": "textures/acg-MetalPlates016B/normal.webp",
+    "ao": "textures/acg-MetalPlates016B/ao.webp",
+    "height": "textures/acg-MetalPlates016B/height.webp",
+    "metalness": "textures/acg-MetalPlates016B/metalness.webp"
+  },
+  "bytes": 364310
+}

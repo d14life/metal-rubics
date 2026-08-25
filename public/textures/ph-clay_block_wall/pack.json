@@ -1,0 +1,20 @@
+{
+  "slug": "ph-clay_block_wall",
+  "src": "ph",
+  "id": "clay_block_wall",
+  "name": "Clay Block Wall",
+  "category": "Brick & Block",
+  "mm": 2000,
+  "link": "https://polyhaven.com/a/clay_block_wall",
+  "author": "Amal Kumar",
+  "maps": {
+    "color": "textures/ph-clay_block_wall/color.webp",
+    "roughness": "textures/ph-clay_block_wall/roughness.webp",
+    "normal": "textures/ph-clay_block_wall/normal.webp",
+    "ao": "textures/ph-clay_block_wall/ao.webp",
+    "height": "textures/ph-clay_block_wall/height.webp",
+    "metalness": "textures/ph-clay_block_wall/metalness.webp"
+  },
+  "bytes": 1098658,
+  "syntheticMetalness": true
+}

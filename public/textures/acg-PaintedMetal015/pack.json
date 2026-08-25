@@ -1,0 +1,19 @@
+{
+  "slug": "acg-PaintedMetal015",
+  "src": "acg",
+  "id": "PaintedMetal015",
+  "name": "Painted Metal 015",
+  "category": "Painted Metal",
+  "mm": null,
+  "link": "https://ambientcg.com/a/PaintedMetal015",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-PaintedMetal015/color.webp",
+    "roughness": "textures/acg-PaintedMetal015/roughness.webp",
+    "normal": "textures/acg-PaintedMetal015/normal.webp",
+    "ao": "textures/acg-PaintedMetal015/ao.webp",
+    "height": "textures/acg-PaintedMetal015/height.webp",
+    "metalness": "textures/acg-PaintedMetal015/metalness.webp"
+  },
+  "bytes": 1220108
+}

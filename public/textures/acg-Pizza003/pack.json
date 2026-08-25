@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Pizza003",
+  "src": "acg",
+  "id": "Pizza003",
+  "name": "Pizza 003",
+  "category": "Pizza",
+  "mm": 40,
+  "link": "https://ambientcg.com/a/Pizza003",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Pizza003/color.webp",
+    "roughness": "textures/acg-Pizza003/roughness.webp",
+    "normal": "textures/acg-Pizza003/normal.webp",
+    "ao": "textures/acg-Pizza003/ao.webp",
+    "height": "textures/acg-Pizza003/height.webp",
+    "metalness": "textures/acg-Pizza003/metalness.webp"
+  },
+  "bytes": 621248,
+  "syntheticMetalness": true
+}

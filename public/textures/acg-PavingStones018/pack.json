@@ -1,0 +1,20 @@
+{
+  "slug": "acg-PavingStones018",
+  "src": "acg",
+  "id": "PavingStones018",
+  "name": "Paving Stones 018",
+  "category": "Paving Stones",
+  "mm": null,
+  "link": "https://ambientcg.com/a/PavingStones018",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-PavingStones018/color.webp",
+    "roughness": "textures/acg-PavingStones018/roughness.webp",
+    "normal": "textures/acg-PavingStones018/normal.webp",
+    "ao": "textures/acg-PavingStones018/ao.webp",
+    "height": "textures/acg-PavingStones018/height.webp",
+    "metalness": "textures/acg-PavingStones018/metalness.webp"
+  },
+  "bytes": 1231128,
+  "syntheticMetalness": true
+}

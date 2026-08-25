@@ -1,0 +1,20 @@
+{
+  "slug": "acg-ChristmasTreeOrnament014",
+  "src": "acg",
+  "id": "ChristmasTreeOrnament014",
+  "name": "Christmas Tree Ornament 014",
+  "category": "Christmas Tree Ornament",
+  "mm": null,
+  "link": "https://ambientcg.com/a/ChristmasTreeOrnament014",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-ChristmasTreeOrnament014/color.webp",
+    "roughness": "textures/acg-ChristmasTreeOrnament014/roughness.webp",
+    "normal": "textures/acg-ChristmasTreeOrnament014/normal.webp",
+    "height": "textures/acg-ChristmasTreeOrnament014/height.webp",
+    "metalness": "textures/acg-ChristmasTreeOrnament014/metalness.webp",
+    "ao": "textures/acg-ChristmasTreeOrnament014/ao.webp"
+  },
+  "bytes": 350938,
+  "derivedAO": true
+}
