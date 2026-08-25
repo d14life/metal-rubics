@@ -1,6 +1,7 @@
 import * as THREE from "three"
 import { WebGLPathTracer } from "three-gpu-pathtracer"
 import { GradeBaker } from "./bakeGrade"
+import { ParallelMeshBVHWorker } from "three-mesh-bvh/src/workers/ParallelMeshBVHWorker.js"
 
 /**
  * The idle half of the raster/trace hybrid.
@@ -79,10 +80,24 @@ function sliceGroup(geo: THREE.BufferGeometry, start: number, count: number) {
  */
 const COMPILE_GRACE_FRAMES = 240
 
+/**
+ * How many pixels a single traced pass may cover.
+ *
+ * Path tracing cost is per PIXEL, not per triangle — the same reason the raster
+ * build caps its pixel ratio at 1.75 rather than 2. `renderScale` was left at 1,
+ * which is fine at 900x820 in a harness and ruinous on a full-window canvas: at
+ * 2560x1440 that is 3.7M pixels a pass, every frame, at 100% GPU.
+ *
+ * Budgeting pixels instead of fixing a scale means the cost is the same on a
+ * laptop and on a large monitor, and only the sharpness of the accumulating
+ * frame changes. 1.2M is roughly a 1280x940 trace, upscaled to fit.
+ */
+const TRACE_PIXEL_BUDGET = 1_200_000
+
 export type TraceOpts = {
     /** Bounces of indirect light. 3 is enough for floor bounce; 5+ is for interiors. */
     bounces?: number
-    /** Accumulate at a fraction of canvas resolution, then blit up. */
+    /** Fraction of canvas resolution to trace at. 0 derives it from a pixel budget. */
     renderScale?: number
     /** Stop accumulating here — past convergence it is just heat. */
     maxSamples?: number
@@ -94,6 +109,9 @@ export class PathTraceLayer {
     private tracer: WebGLPathTracer | null = null
     private built = false
     private building = false
+    /** A BVH build is in flight on the worker; raster until it lands. */
+    private pending = false
+    private worker: ParallelMeshBVHWorker | null = null
     /** Set whenever the world changed under us, so the accumulation is void. */
     private stale = true
     readonly opts: Required<TraceOpts>
@@ -106,8 +124,8 @@ export class PathTraceLayer {
     ) {
         this.opts = {
             bounces: opts.bounces ?? 3,
-            renderScale: opts.renderScale ?? 1,
-            maxSamples: opts.maxSamples ?? 512,
+            renderScale: opts.renderScale ?? 0,
+            maxSamples: opts.maxSamples ?? 240,
             filterGlossyFactor: opts.filterGlossyFactor ?? 0.25,
         }
     }
@@ -143,7 +161,7 @@ export class PathTraceLayer {
             if (!this.tracer) {
                 const t = new WebGLPathTracer(this.renderer)
                 t.bounces = this.opts.bounces
-                t.renderScale = this.opts.renderScale
+                t.renderScale = this.scaleForCanvas()
                 t.filterGlossyFactor = this.opts.filterGlossyFactor
                 // Sample the environment AND the analytic lights as explicit
                 // light sources rather than hoping rays wander into them. With
@@ -158,10 +176,31 @@ export class PathTraceLayer {
             // One material per mesh, world transforms baked, and the raw
             // equirect for the environment. See buildTraceScene.
             const traced = this.buildTraceScene()
-            this.tracer.setScene(traced, this.camera)
-            this.disposeTraceScene()
-            this.traced = traced
-            this.built = true
+            // Build the acceleration structure on a WORKER.
+            //
+            // Synchronously it blocks the main thread for a measured 3.6 s, and
+            // that lands the moment the user lets go of the object — the worst
+            // possible time, because it is exactly when they are most likely to
+            // grab it again. Off-thread, the page keeps rastering at v1 speed
+            // and simply starts tracing a little later.
+            this.worker ??= new ParallelMeshBVHWorker()
+            const t = this.tracer
+            t.setBVHWorker(this.worker)
+            this.pending = true
+            void Promise.resolve(t.setSceneAsync(traced, this.camera))
+                .then(() => {
+                    this.disposeTraceScene()
+                    this.traced = traced
+                    this.built = true
+                })
+                .catch(() => {
+                    // A failed build must not leave the layer wedged: fall back
+                    // to rastering rather than to nothing.
+                    this.built = false
+                })
+                .finally(() => {
+                    this.pending = false
+                })
             this.stale = false
             // A handle for the harness. The accumulation is invisible from
             // outside otherwise, and 'samples stayed at 0' is not a
@@ -177,7 +216,7 @@ export class PathTraceLayer {
      * this frame instead — i.e. the tracer has nothing to show yet.
      */
     renderSample(): boolean {
-        if (this.stale || !this.built) {
+        if ((this.stale || !this.built) && !this.pending) {
             this.build()
             // The first frame after a rebuild has zero samples; rastering it
             // would flash. Trace it immediately instead.
@@ -186,12 +225,12 @@ export class PathTraceLayer {
         // Still compiling: say so, and let the caller raster this frame. This
         // is the difference between a 35 s freeze and an invisible delay.
         if (!this.pollCompile()) return false
-        if (this.converged) {
-            // Converged: keep presenting the accumulated buffer, stop paying
-            // for samples nobody can see.
-            this.tracer.renderSample()
-            return true
-        }
+        // Converged: keep presenting the accumulated buffer but stop TRACING
+        // into it. Without this the GPU stays pinned at 100% forever on an
+        // image that is no longer changing, and the next drag has to queue
+        // behind all of it — which is what "it lags" actually was.
+        const t = this.tracer as unknown as { pausePathTracing: boolean }
+        t.pausePathTracing = this.converged
         this.tracer.renderSample()
         return true
     }
@@ -265,6 +304,27 @@ export class PathTraceLayer {
 
     private baker: GradeBaker | null = null
 
+    /**
+     * Trace at whatever scale keeps one pass inside the pixel budget. An
+     * explicit `renderScale` option still wins, for sweeping it.
+     */
+    private scaleForCanvas() {
+        if (this.opts.renderScale > 0) return this.opts.renderScale
+        const size = new THREE.Vector2()
+        this.renderer.getDrawingBufferSize(size)
+        const px = Math.max(1, size.x * size.y)
+        return Math.min(1, Math.max(0.35, Math.sqrt(TRACE_PIXEL_BUDGET / px)))
+    }
+
+    /**
+     * Sliced geometry, kept between rebuilds.
+     *
+     * Turning the object changes transforms, not topology, so re-slicing 26
+     * cubelets on every release is pure waste — and it lands exactly when the
+     * user has just let go and is most likely to grab it again.
+     */
+    private slices = new Map<string, THREE.BufferGeometry>()
+
     /** The throwaway scene handed to the BVH, kept only so it can be freed. */
     private traced: THREE.Scene | null = null
 
@@ -316,7 +376,14 @@ export class PathTraceLayer {
                     for (const g of geo.groups) {
                         const idx = g.materialIndex ?? 0
                         const m = mats[idx]
-                        if (m) put(sliceGroup(geo, g.start, g.count), grade(m, `f${idx}`))
+                        if (!m) continue
+                        const key = `${mesh.uuid}|${g.start}|${g.count}`
+                        let part = this.slices.get(key)
+                        if (!part) {
+                            part = sliceGroup(geo, g.start, g.count)
+                            this.slices.set(key, part)
+                        }
+                        put(part, grade(m, `f${idx}`))
                     }
                 } else {
                     const m = (Array.isArray(mats) ? mats[0] : mats) as THREE.Material
@@ -338,18 +405,19 @@ export class PathTraceLayer {
         return out
     }
 
-    /** Free the geometries built for the PREVIOUS trace scene. */
+    /**
+     * Drop the previous trace scene. The sliced geometries deliberately survive
+     * — they are cached in `slices` and reused by the next rebuild.
+     */
     private disposeTraceScene() {
-        this.traced?.traverse((o) => {
-            const m = o as THREE.Mesh
-            // Only the sliced copies are ours; originals are passed by
-            // reference and must not be disposed.
-            if (m.geometry?.userData?.sliced) m.geometry.dispose()
-        })
         this.traced = null
     }
 
     dispose() {
+        this.worker?.dispose?.()
+        this.worker = null
+        for (const g of this.slices.values()) g.dispose()
+        this.slices.clear()
         this.baker?.dispose()
         this.baker = null
         this.tracer?.dispose()

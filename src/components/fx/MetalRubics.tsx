@@ -1388,6 +1388,12 @@ const ROUND_SHARE = 0.035
  * Position is exact at every segment count.
  */
 const STICKER_CREEP = 0
+
+/**
+ * Consecutive frames without any pose change before the traced accumulation is
+ * allowed to start. About a third of a second at 60 fps.
+ */
+const REST_FRAMES_BEFORE_TRACE = 20
 // Raised from 3: a displacement map needs vertices to displace, and at 3 the
 // flat faces had almost none, so all "relief" was a normal-map fake with no
 // silhouette. 26 cubelets at 6 segments is still a trivial mesh.
@@ -1564,6 +1570,7 @@ class MetallicCubeScene {
     /** Last frame's pose, so ANY movement invalidates the accumulation. */
     private lastPose: number[] = []
     private tracing = false
+    private stillFrames = 0
     private age = 0
     private stats: Record<string, unknown> = {}
     private frames = 0
@@ -2702,7 +2709,19 @@ sun.shadow.mapSize.set(2048, 2048)
                 pose.some((v, k) => Math.abs(v - this.lastPose[k]) > 1e-7)
             this.lastPose = pose
             if (moved) this.tracer.invalidate()
-            this.tracing = !moved
+            this.stillFrames = moved ? 0 : this.stillFrames + 1
+            // Do NOT start tracing the instant a frame happens not to move.
+            //
+            // Animation frames run faster than a pointer reports, so during an
+            // ordinary drag many frames see an unchanged pose. Treating each of
+            // those as "at rest" kicked off a full rebuild — slice, bake,
+            // merge, BVH — mid-drag. Measured: p95 frame time 3217 ms against
+            // v1's 9.3 ms, with 60 of 123 frames below 30 fps. It read as the
+            // whole page hanging, because it was.
+            //
+            // A third of a second of genuine stillness is well beyond any gap
+            // between pointer samples and still feels immediate on release.
+            this.tracing = this.stillFrames > REST_FRAMES_BEFORE_TRACE
         }
 
         if (this.tracing && this.tracer) {
