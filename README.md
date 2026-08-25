@@ -5,11 +5,16 @@ different real PBR material — grass, lava, snow, water, sand, brick — lit by
 32-bit HDRI, with **parallax occlusion mapping** giving each face the look of a
 photograph set inside a slab of resin.
 
-**[→ PARALLAX.md](PARALLAX.md)** — the epoxy-depth technique, in full, with the
-five silent failures that make it hard.
-**[→ PROMPT.md](PROMPT.md)** — paste-ready prompts. Start here if you just want
-to use this.
-**[→ NOTES.md](NOTES.md)** — every measured number and every dead end.
+## → [PROMPT.md](PROMPT.md) ←
+
+**One prompt. Copy it into Claude Code and you get all of this.** It is
+self-contained: the full shader, the wiring order, the five silent failures, the
+lighting rig and the verification rules are all inside it. You do not need this
+repo or the other files.
+
+Reference, if you want the reasoning behind it:
+[PARALLAX.md](PARALLAX.md) (the technique in depth) ·
+[NOTES.md](NOTES.md) (every measured number and every dead end).
 
 ![The cube](docs/frozen.png)
 
