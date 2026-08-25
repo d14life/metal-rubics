@@ -1,0 +1,20 @@
+{
+  "slug": "ph-wood_table_001",
+  "src": "ph",
+  "id": "wood_table_001",
+  "name": "Wood Table 001",
+  "category": "Wood",
+  "mm": 1500,
+  "link": "https://polyhaven.com/a/wood_table_001",
+  "author": "Dimitrios Savva, Rico Cilliers",
+  "maps": {
+    "color": "textures/ph-wood_table_001/color.webp",
+    "roughness": "textures/ph-wood_table_001/roughness.webp",
+    "normal": "textures/ph-wood_table_001/normal.webp",
+    "ao": "textures/ph-wood_table_001/ao.webp",
+    "height": "textures/ph-wood_table_001/height.webp",
+    "metalness": "textures/ph-wood_table_001/metalness.webp"
+  },
+  "bytes": 819000,
+  "syntheticMetalness": true
+}

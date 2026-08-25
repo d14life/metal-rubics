@@ -1,0 +1,20 @@
+{
+  "slug": "ph-roof_09",
+  "src": "ph",
+  "id": "roof_09",
+  "name": "Roof 09",
+  "category": "Ceramic",
+  "mm": 4000,
+  "link": "https://polyhaven.com/a/roof_09",
+  "author": "Rob Tuytel",
+  "maps": {
+    "color": "textures/ph-roof_09/color.webp",
+    "roughness": "textures/ph-roof_09/roughness.webp",
+    "normal": "textures/ph-roof_09/normal.webp",
+    "ao": "textures/ph-roof_09/ao.webp",
+    "height": "textures/ph-roof_09/height.webp",
+    "metalness": "textures/ph-roof_09/metalness.webp"
+  },
+  "bytes": 626248,
+  "syntheticMetalness": true
+}

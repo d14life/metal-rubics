@@ -1,0 +1,20 @@
+{
+  "slug": "ph-wood_peeling_paint_weathered",
+  "src": "ph",
+  "id": "wood_peeling_paint_weathered",
+  "name": "Wood Peeling Paint Weathered",
+  "category": "Wood",
+  "mm": 761.9999647140503,
+  "link": "https://polyhaven.com/a/wood_peeling_paint_weathered",
+  "author": "Rob Tuytel, Dimitrios Savva",
+  "maps": {
+    "color": "textures/ph-wood_peeling_paint_weathered/color.webp",
+    "roughness": "textures/ph-wood_peeling_paint_weathered/roughness.webp",
+    "normal": "textures/ph-wood_peeling_paint_weathered/normal.webp",
+    "ao": "textures/ph-wood_peeling_paint_weathered/ao.webp",
+    "height": "textures/ph-wood_peeling_paint_weathered/height.webp",
+    "metalness": "textures/ph-wood_peeling_paint_weathered/metalness.webp"
+  },
+  "bytes": 678498,
+  "syntheticMetalness": true
+}

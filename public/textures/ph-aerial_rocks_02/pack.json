@@ -1,0 +1,20 @@
+{
+  "slug": "ph-aerial_rocks_02",
+  "src": "ph",
+  "id": "aerial_rocks_02",
+  "name": "Aerial Rocks 02",
+  "category": "Stone",
+  "mm": 50000,
+  "link": "https://polyhaven.com/a/aerial_rocks_02",
+  "author": "Rob Tuytel",
+  "maps": {
+    "color": "textures/ph-aerial_rocks_02/color.webp",
+    "roughness": "textures/ph-aerial_rocks_02/roughness.webp",
+    "normal": "textures/ph-aerial_rocks_02/normal.webp",
+    "ao": "textures/ph-aerial_rocks_02/ao.webp",
+    "height": "textures/ph-aerial_rocks_02/height.webp",
+    "metalness": "textures/ph-aerial_rocks_02/metalness.webp"
+  },
+  "bytes": 1215860,
+  "syntheticMetalness": true
+}

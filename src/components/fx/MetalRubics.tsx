@@ -103,7 +103,29 @@ const TONE_MAPS: Record<string, THREE.ToneMapping> = {
  */
 const DEFAULT_TONEMAP = "neutral"
 
-const EXPOSURE_EV = 0.9
+/**
+ * -0.5, and the sign matters more than the number.
+ *
+ * This was pushed UP to 0.9 to answer "everything looks dark", and that was
+ * exactly backwards: raising exposure pushes the whole image toward the top of
+ * the tone curve, which is precisely where saturation dies. It made things
+ * duller while making them brighter. Measured across the whole cube:
+ *
+ *   EV  0.9   mean saturation 0.339   20.4% near-blown
+ *   EV  0.0   mean saturation 0.434   17.0%
+ *   EV -0.6   mean saturation 0.516   14.4%
+ *
+ * Checked against the libraries' own preview renders, which is the only
+ * external reference available: a red leather pack sits at saturation 0.80 on
+ * its own sphere and reached 0.49 here at EV 0.9, 0.77 at EV -0.9. Dark packs
+ * were being lifted several stops — a near-black plastic was rendering as light
+ * blue-grey.
+ *
+ * The rule that fell out of it: **exposure is set once, for correctness.**
+ * Brightness differences between materials are the materials, and belong in
+ * each face's own `gain`, not in the camera.
+ */
+const EXPOSURE_EV = -0.5
 
 // A 64-face PMREM probe cannot represent roughness below this; anything
 // glossier has to get its highlight from an analytic light instead.

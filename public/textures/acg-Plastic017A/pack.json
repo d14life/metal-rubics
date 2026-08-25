@@ -1,0 +1,21 @@
+{
+  "slug": "acg-Plastic017A",
+  "src": "acg",
+  "id": "Plastic017A",
+  "name": "Plastic 017 A",
+  "category": "Plastic",
+  "mm": null,
+  "link": "https://ambientcg.com/a/Plastic017A",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Plastic017A/color.webp",
+    "roughness": "textures/acg-Plastic017A/roughness.webp",
+    "normal": "textures/acg-Plastic017A/normal.webp",
+    "height": "textures/acg-Plastic017A/height.webp",
+    "metalness": "textures/acg-Plastic017A/metalness.webp",
+    "ao": "textures/acg-Plastic017A/ao.webp"
+  },
+  "bytes": 27416,
+  "syntheticMetalness": true,
+  "derivedAO": true
+}

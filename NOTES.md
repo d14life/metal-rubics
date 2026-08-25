@@ -319,6 +319,56 @@ each cheap to test and each wrong. Rendering them one at a time was slower than
 guessing but it is the only reason the right answer was found at all — and the
 right answer was in a constant nobody had touched since the component arrived.
 
+## Exposure was fighting saturation, and I was pushing it the wrong way
+
+`EXPOSURE_EV` had been raised to **0.9** to answer "everything looks dark".
+That was backwards. Raising exposure pushes the whole image toward the top of
+the tone curve, and the top of the tone curve is exactly where saturation dies —
+so it made the render duller while making it brighter.
+
+Measured across the whole cube, ignoring the backdrop:
+
+| EV | mean saturation | near-blown |
+|---|---|---|
+| 0.9 | 0.339 | 20.4% |
+| 0.0 | 0.434 | 17.0% |
+| **-0.5** | ~0.50 | ~15% |
+| -1.0 | 0.573 | 13.5% |
+
+Going from 0.9 to -0.6 is a **52% saturation gain**.
+
+**The external check that settled it.** `tools/material-check.mjs` renders each
+face and puts it beside that pack's own preview from the library — the only
+outside reference available. A red leather pack sits at saturation 0.80 on its
+own sphere; ours reached 0.49 at EV 0.9 and 0.77 at EV -0.9. Dark packs were
+being lifted several stops: a near-black plastic (albedo luma 24) was rendering
+as light blue-grey.
+
+**The rule that came out of it: exposure is set ONCE, for correctness.**
+Brightness differences between materials are the materials. They belong in each
+face's own `gain`, never in the camera.
+
+### Per-face saturation, measured rather than guessed
+
+With exposure correct, the old `sat` values were over-correcting for a problem
+that no longer existed. Reset to 1.0 and re-measured against each reference,
+then set from the gap:
+
+| face | ours at sat 1.0 | reference | shipped `sat` | final Δhue |
+|---|---|---|---|---|
+| grass | 0.32 | 0.43 | 1.34 | 7° |
+| lava | 0.54 | 0.67 | 1.28 | **4°** |
+| ground | 0.15 | 0.31 | 1.30 | 7° |
+| brick | 0.21 | 0.35 | 1.35 | **3°** |
+| snow | 0.16 | 0.03 | 1.00 | 6° |
+| ice | 0.20 | 0.08 | 1.00 | 49° |
+
+Snow and ice measure MORE saturated than their references. That is not an
+error: their packs are near-neutral and our environment is deliberately cold,
+so a neutral material picks up a cool tint. Matching the reference there would
+mean fighting the scene's own lighting design. Ice stays flagged in the tool
+and stays as it is on purpose.
+
 ## Dead ends
 
 **Tried `material.color` as a brightness lever (`lift`). Failed, and it was the

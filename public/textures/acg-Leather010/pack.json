@@ -1,0 +1,21 @@
+{
+  "slug": "acg-Leather010",
+  "src": "acg",
+  "id": "Leather010",
+  "name": "Leather 010",
+  "category": "Leather",
+  "mm": null,
+  "link": "https://ambientcg.com/a/Leather010",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Leather010/color.webp",
+    "roughness": "textures/acg-Leather010/roughness.webp",
+    "normal": "textures/acg-Leather010/normal.webp",
+    "height": "textures/acg-Leather010/height.webp",
+    "metalness": "textures/acg-Leather010/metalness.webp",
+    "ao": "textures/acg-Leather010/ao.webp"
+  },
+  "bytes": 568568,
+  "syntheticMetalness": true,
+  "derivedAO": true
+}

@@ -1,0 +1,19 @@
+{
+  "slug": "acg-CorrugatedSteel009",
+  "src": "acg",
+  "id": "CorrugatedSteel009",
+  "name": "Corrugated Steel 009",
+  "category": "Corrugated Steel",
+  "mm": null,
+  "link": "https://ambientcg.com/a/CorrugatedSteel009",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-CorrugatedSteel009/color.webp",
+    "roughness": "textures/acg-CorrugatedSteel009/roughness.webp",
+    "normal": "textures/acg-CorrugatedSteel009/normal.webp",
+    "ao": "textures/acg-CorrugatedSteel009/ao.webp",
+    "height": "textures/acg-CorrugatedSteel009/height.webp",
+    "metalness": "textures/acg-CorrugatedSteel009/metalness.webp"
+  },
+  "bytes": 221010
+}

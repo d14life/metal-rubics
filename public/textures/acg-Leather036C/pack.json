@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Leather036C",
+  "src": "acg",
+  "id": "Leather036C",
+  "name": "Leather 036 C",
+  "category": "Leather",
+  "mm": 30,
+  "link": "https://ambientcg.com/a/Leather036C",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Leather036C/color.webp",
+    "roughness": "textures/acg-Leather036C/roughness.webp",
+    "normal": "textures/acg-Leather036C/normal.webp",
+    "ao": "textures/acg-Leather036C/ao.webp",
+    "height": "textures/acg-Leather036C/height.webp",
+    "metalness": "textures/acg-Leather036C/metalness.webp"
+  },
+  "bytes": 1107630,
+  "syntheticMetalness": true
+}
