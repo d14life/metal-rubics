@@ -100,6 +100,9 @@ let MAX_ANISOTROPY = 8
 
 /** Measured by sweeping and looking — see NOTES. */
 /** Strength of the normal-variance term. 0 disables specular AA entirely. */
+/** How hard the rim of each tile is abraded. 0 is a factory-fresh surface. */
+const EDGE_WEAR = 0.55
+
 const SPEC_AA = 0.5
 
 /**
@@ -725,6 +728,7 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
         // marches towards it and its tangent frame is built in view space too.
         uSunView: { value: new THREE.Vector3(0.4, 0.7, 0.6) },
         uSpecAA: { value: SPEC_AA },
+        uWear: { value: EDGE_WEAR },
         uPomLayers: { value: 48 },
     }
     m.userData.grade = u
@@ -738,6 +742,7 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
              uniform float uGain;
              uniform float uContrast;
              uniform float uSpecAA;
+             uniform float uWear;
              ${POM_GLSL}
              void main() {`
         )
@@ -757,6 +762,42 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
                diffuseColor.rgb = (diffuseColor.rgb - 0.5) * uContrast + 0.5;
                diffuseColor.rgb = max(diffuseColor.rgb * uGain, 0.0);
                diffuseColor.rgb *= pomShade;
+
+               // EDGE WEAR.
+               //
+               // A real tile is not uniform right up to its border. The rim is
+               // what fingers, pockets and other tiles actually touch, so it
+               // abrades: slightly paler because the surface is scuffed open,
+               // and rougher because the polish is gone. Material that is
+               // perfectly even to the last pixel of a machined edge is one of
+               // the surer signs that nobody ever handled the object.
+               //
+               // The UVs span the whole face, so a cubelet is one third of it:
+               // fract(uv * 3) gives coordinates inside the tile, and the
+               // distance to the nearest border falls from 0.5 at the centre to
+               // 0 at the rim.
+               vec2 cell = fract(pomUv * 3.0);
+               float toEdge = min(min(cell.x, 1.0 - cell.x),
+                                  min(cell.y, 1.0 - cell.y));
+               float wear = (1.0 - smoothstep(0.0, 0.16, toEdge)) * uWear;
+               diffuseColor.rgb *= 1.0 + wear * 0.22;
+             }`
+        )
+
+        // 2a. Edge wear, roughness half.
+        //
+        // The albedo half is injected above; roughnessFactor does not exist
+        // until its own chunk has run, so the two halves cannot share a site.
+        shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <roughnessmap_fragment>",
+            `#include <roughnessmap_fragment>
+             {
+               vec2 wcell = fract(pomUv * 3.0);
+               float wEdge = min(min(wcell.x, 1.0 - wcell.x),
+                                 min(wcell.y, 1.0 - wcell.y));
+               float w = (1.0 - smoothstep(0.0, 0.16, wEdge)) * uWear;
+               // Worn rim scatters wider than the polished middle.
+               roughnessFactor = min(1.0, roughnessFactor + w * 0.30);
              }`
         )
 
@@ -851,12 +892,18 @@ class FaceMaterial {
         })
     }
 
-    apply(set: FaceSet, animated: AnimatedMaps[], dispScale = 1, pomScale = 1, specAA = SPEC_AA) {
+    apply(set: FaceSet, animated: AnimatedMaps[], dispScale = 1, pomScale = 1, specAA = SPEC_AA, wear = EDGE_WEAR, tile = 1) {
         if (set.slug !== this.slug) {
             this.loadPack(set)
             this.slug = set.slug
         }
-        for (const t of this.maps) t.repeat.set(set.repeat, set.repeat)
+        // A global multiplier on every face's tiling, for judging texture
+        // SCALE. These packs are shot for roughly a square metre and a cube
+        // face is 57 mm, so at repeat 1 a grass pack is magnified about 2.5x
+        // and a sand pack about 6x — which is a large part of why a texture can
+        // read as a photograph OF a material rather than as the material.
+        const r = set.repeat * tile
+        for (const t of this.maps) t.repeat.set(r, r)
 
         const m = this.mat
         const g = m.userData.grade
@@ -867,6 +914,7 @@ class FaceMaterial {
             g.uPomScale.value = (set.pom ?? 0) * pomScale
             g.uPomShadow.value = set.pomShadow ?? 0.4
             g.uSpecAA.value = specAA
+            g.uWear.value = wear
         }
 
         // Keep the surface above what a 64-face PMREM probe can express; below
@@ -991,11 +1039,13 @@ function makeFaceMaterials(
     sets: FaceSet[],
     dispScale = 1,
     pomScale = 1,
-    specAA = SPEC_AA
+    specAA = SPEC_AA,
+    wear = EDGE_WEAR,
+    tile = 1
 ): { materials: THREE.MeshPhysicalMaterial[]; faces: FaceMaterial[] } {
     const faces = sets.map((set) => {
         const f = new FaceMaterial(env)
-        f.apply(set, animated, dispScale, pomScale, specAA)
+        f.apply(set, animated, dispScale, pomScale, specAA, wear, tile)
         return f
     })
     const body = new THREE.MeshPhysicalMaterial({
@@ -1213,6 +1263,8 @@ type Config = {
     exposure?: number
     /** Specular AA strength. 0 disables it, for measurement. */
     specAA?: number
+    wear?: number
+    tile?: number
     bg?: string
     bgBlur?: number
     bgIntensity?: number
@@ -1424,7 +1476,7 @@ class MetallicCubeScene {
     private buildFaceMaterials() {
         if (!this.env) return
         const sets = (this.cfg.faceSets ?? DEFAULT_FACE_SETS) as FaceSet[]
-        const built = makeFaceMaterials(this.env, this.animated, sets, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA)
+        const built = makeFaceMaterials(this.env, this.animated, sets, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA, this.cfg.wear ?? EDGE_WEAR, this.cfg.tile ?? 1)
         this.faceMaterials = built.materials
         this.faceMats = built.faces
     }
@@ -1439,7 +1491,7 @@ class MetallicCubeScene {
         // Anything that moved under the old sets is dropped first, or a pack
         // swapped from flowing to still would keep drifting forever.
         this.animated.length = 0
-        sets.forEach((set, i) => this.faceMats[i]?.apply(set, this.animated, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA))
+        sets.forEach((set, i) => this.faceMats[i]?.apply(set, this.animated, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA, this.cfg.wear ?? EDGE_WEAR, this.cfg.tile ?? 1))
     }
 
     /**
@@ -2445,6 +2497,8 @@ interface MetallicCubeProps {
     exposure?: number
     /** Specular AA strength. 0 disables it, for measurement. */
     specAA?: number
+    wear?: number
+    tile?: number
     /** "flat" restores the solid backdrop, for comparison. */
     bg?: string
     bgBlur?: number
@@ -2495,6 +2549,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         dof,
         exposure,
         specAA,
+        wear,
+        tile,
         bg,
         bgBlur,
         bgIntensity,
@@ -2542,6 +2598,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         dof,
         exposure,
         specAA,
+        wear,
+        tile,
         bg,
         bgBlur,
         bgIntensity,
@@ -2617,6 +2675,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         dof,
         exposure,
         specAA,
+        wear,
+        tile,
         bg,
         bgBlur,
         bgIntensity,

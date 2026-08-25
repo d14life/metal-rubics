@@ -69,6 +69,8 @@ export default function App() {
           dof={q.get("dof") ?? undefined}
           exposure={num("ev")}
           specAA={num("saa")}
+          wear={num("wear")}
+          tile={num("tile")}
           bg={q.get("bg") ?? undefined}
           bgBlur={num("bgblur")}
           bgIntensity={num("bgi")}

@@ -197,6 +197,42 @@ detail — most of what these faces are — without recovering enough edge to pa
 for it. MSAA works on coverage rather than on the finished image, so it cannot
 smear. (MSAA is back at 4 for cost; 8 is a 2.8% gain not worth the bandwidth.)
 
+## Texture scale, and where physical correctness stops
+
+These packs are shot for roughly a square metre; a cube face is **57 mm**. At
+repeat 1 that magnifies everything, which is a large part of why a texture reads
+as a photograph OF a material rather than as the material.
+
+| face | shot at | true repeat on 57 mm | shipped | why |
+|---|---|---|---|---|
+| grass | 140 mm | 2.5 | **2.5** | true scale, and it helps |
+| sand | 350 mm | 6.1 | **3.2** | true scale turns to noise |
+| lava | ? | — | 1.8 | judged |
+| snow | ? | — | 2.0 | judged |
+| ice | ? | — | 1.6 | judged |
+| brick | ~2 m | ~35 | **1.0** | true scale makes each brick 2 mm |
+
+**Physical correctness has a limit here and it is worth naming.** A brick wall at
+true scale on a 57 mm cube gives 2 mm bricks — unreadable, and it destroys the
+one face that always read best. The object is 57 mm *depicting* six worlds, not
+built from them. What makes it look real is internal consistency, not absolute
+scale, so scale is pushed toward physical exactly as far as it improves the
+read and no further.
+
+## Edge wear
+
+A real tile is not uniform right up to its border. The rim is what fingers,
+pockets and neighbouring tiles touch, so it abrades: paler because the surface
+is scuffed open, rougher because the polish is gone. Material that is perfectly
+even to the last pixel of a machined edge is a reliable sign nobody ever handled
+the object.
+
+Whole-face UVs make this cheap: a cubelet is one third of the face, so
+`fract(uv * 3)` gives coordinates inside the tile and the distance to the
+nearest border falls from 0.5 at the centre to 0 at the rim. Albedo +22% and
+roughness +0.30 at full wear, swept to **0.55**. The two halves cannot share an
+injection site — `roughnessFactor` does not exist until its own chunk has run.
+
 ## Dead ends
 
 **Tried `material.color` as a brightness lever (`lift`). Failed, and it was the
