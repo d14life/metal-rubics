@@ -92,6 +92,16 @@ export class GradeBaker {
     private material: THREE.ShaderMaterial
     private targets: THREE.WebGLRenderTarget[] = []
     private cache = new Map<string, THREE.Texture>()
+    /**
+     * Graded material CLONES, kept by identity.
+     *
+     * Handing the tracer a fresh clone on every rebuild changes every material
+     * uuid, which makes it re-collect and re-pack every texture into its array
+     * — 30 maps at 1024 square, copied again for a rotation that changed
+     * nothing about the materials. Returning the same instances lets it skip
+     * the whole step.
+     */
+    private clones = new Map<string, THREE.Material>()
 
     constructor(private renderer: THREE.WebGLRenderer) {
         this.material = new THREE.ShaderMaterial({
@@ -176,15 +186,22 @@ export class GradeBaker {
             gain: grade.uGain.value,
             wear: grade.uWear.value,
         }
+        const cloneKey = `${src.uuid}|${g.sat}|${g.contrast}|${g.gain}|${g.wear}`
+        const cached = this.clones.get(cloneKey)
+        if (cached) return cached
+
         const out = src.clone()
         out.map = this.bake(src.map, g, true, `${id}|c|${g.sat}|${g.contrast}|${g.gain}|${g.wear}`)
         if (src.roughnessMap) {
             out.roughnessMap = this.bake(src.roughnessMap, g, false, `${id}|r|${g.wear}`)
         }
+        this.clones.set(cloneKey, out)
         return out
     }
 
     dispose() {
+        for (const m of this.clones.values()) m.dispose()
+        this.clones.clear()
         for (const t of this.targets) t.dispose()
         this.targets = []
         this.cache.clear()

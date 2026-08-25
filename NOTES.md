@@ -769,6 +769,85 @@ the tell; the crop has to be materialised with `.toBuffer()` first. Worth knowin
 that `tools/material-check.mjs` was always correct here, because it crops to a
 buffer before measuring.
 
+### It lagged, and the cause was rAF outrunning the pointer
+
+Reported as "it lags", measured with a real pointer drag and the frame gap
+recorded from inside the page — a blocked main thread cannot be timed by the
+caller blocking on it:
+
+| while dragging | median | p95 | worst | frames >33ms |
+|---|---|---|---|---|
+| v1 raster | 5.5 ms | 9.3 ms | 21.6 ms | 0/322 |
+| v2 before | 28.4 ms | **3216.8 ms** | 3482.2 ms | 60/123 |
+| v2 after | **5.9 ms** | 13.6 ms | 466.2 ms | 8/285 |
+
+Three causes, in the order they mattered.
+
+**Animation frames run faster than a pointer reports.** During an ordinary drag
+many frames see an unchanged pose, and treating each of those as "at rest"
+kicked off a full rebuild — slice, bake, merge, BVH — mid-drag, over and over.
+Tracing now requires 20 consecutive still frames: well beyond any gap between
+pointer samples, still immediate on release.
+
+**The BVH build blocked for 3.6 s**, and landed exactly when the user let go,
+which is when they are most likely to grab it again. Moving it to a
+`ParallelMeshBVHWorker` fixed it in dev and broke the self-contained build — a
+single file has nowhere to fetch a worker script FROM, so it 404s and the page
+silently never traces. Falling back is impossible too: the worker transfers the
+geometry buffers, so by the time it fails they are detached.
+
+The worker was treating the symptom. The real cost was handing the tracer freshly
+CLONED materials on every rebuild, which changed every uuid and made it re-collect
+and re-pack all 30 maps at 1024 square — for a rotation that changed nothing about
+the materials. Caching those clones took the synchronous rebuild to a measured
+205 ms worst case against v1's 120 ms, so the worker was deleted: it bought
+nothing and cost a code path that only worked in one of the two builds.
+
+**Tracing cost is per pixel and `renderScale` was left at 1.** Fine at 900x820 in
+a harness, ruinous on a full-window canvas at 3.7M pixels a pass. It now derives
+the scale from a 1.2M pixel budget, so the cost is the same on a laptop and on a
+large monitor. Converged frames also set `pausePathTracing`, so the GPU stops
+being pinned at 100% on an image that is no longer changing.
+
+### The occlusion bake that was not worth baking
+
+Proposed confidently, built, measured, and wrong. Worth keeping because the
+reasoning failure is more useful than the feature would have been.
+
+The plan was to ray-trace the occlusion between cubelets once, offline, and ship
+it as an `aoMap` — giving v1 the one thing the tracer computes that a raster
+build cannot, at zero runtime cost, while keeping parallax. The handbook's own
+rule says an AO bake freezes GEOMETRY, not lighting, so it looked free.
+
+`tools/bake-ao.mjs` rasterises a face into UV space from the real triangles,
+builds a BVH over all 26 cubelets, and casts a cosine-weighted hemisphere per
+texel. It works: 25,272 occluder triangles, 223,729 of 262,144 texels covered.
+
+The result is blank. **AO min 244, max 255, mean 245.8** on a 0-255 scale — the
+darkest texel on the whole face is 96% open, which is invisible.
+
+It should have been obvious, and the handbook had already said it in the
+lighting section:
+
+> GI on a convex object is worth nothing — the faces cannot see each other.
+
+That is stated about bounce light, but it is a statement about VISIBILITY, so it
+governs occlusion identically. A cube is convex. Tiles on one face are coplanar,
+so nothing sits above a top-face tile except sky, and no tile shades its
+neighbour. The only concave geometry on the object is the gap channels between
+cubelets — and that surface wears the body material, which v1 already renders
+near-black.
+
+So the darkening visible in a traced frame is not tile-to-tile occlusion. It is
+the soft area-light shadowing and the real bounce off the floor, neither of
+which is a property of the geometry alone, and neither of which bakes into a
+per-face map.
+
+The lesson is narrower than "measure everything": a principle already written
+down in one section was the answer in another, and applying it there was the
+whole job. The bake tool is kept — it is correct, and it will matter the moment
+the object stops being convex.
+
 ### A correction to an earlier note
 
 This file previously recorded that performance could not be measured because the

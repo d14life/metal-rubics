@@ -1,7 +1,6 @@
 import * as THREE from "three"
 import { WebGLPathTracer } from "three-gpu-pathtracer"
 import { GradeBaker } from "./bakeGrade"
-import { ParallelMeshBVHWorker } from "three-mesh-bvh/src/workers/ParallelMeshBVHWorker.js"
 
 /**
  * The idle half of the raster/trace hybrid.
@@ -109,9 +108,6 @@ export class PathTraceLayer {
     private tracer: WebGLPathTracer | null = null
     private built = false
     private building = false
-    /** A BVH build is in flight on the worker; raster until it lands. */
-    private pending = false
-    private worker: ParallelMeshBVHWorker | null = null
     /** Set whenever the world changed under us, so the accumulation is void. */
     private stale = true
     readonly opts: Required<TraceOpts>
@@ -183,24 +179,26 @@ export class PathTraceLayer {
             // possible time, because it is exactly when they are most likely to
             // grab it again. Off-thread, the page keeps rastering at v1 speed
             // and simply starts tracing a little later.
-            this.worker ??= new ParallelMeshBVHWorker()
-            const t = this.tracer
-            t.setBVHWorker(this.worker)
-            this.pending = true
-            void Promise.resolve(t.setSceneAsync(traced, this.camera))
-                .then(() => {
-                    this.disposeTraceScene()
-                    this.traced = traced
-                    this.built = true
-                })
-                .catch(() => {
-                    // A failed build must not leave the layer wedged: fall back
-                    // to rastering rather than to nothing.
-                    this.built = false
-                })
-                .finally(() => {
-                    this.pending = false
-                })
+            // Built synchronously, on purpose.
+            //
+            // This blocked for 3.6 s and was moved to a ParallelMeshBVHWorker,
+            // which fixed it in dev and broke the self-contained build — a
+            // single file has nowhere to fetch a worker script FROM, so it 404s
+            // and the page silently never traces. Falling back is not possible
+            // either: the worker transfers the geometry buffers, so by the time
+            // it fails they are detached.
+            //
+            // The worker turned out to be treating the symptom. The real cost
+            // was handing the tracer freshly cloned materials each rebuild,
+            // which changed every uuid and made it re-pack all 30 maps. Caching
+            // those clones took the synchronous rebuild to a measured 205 ms
+            // worst case against v1's 120 ms — close enough that a worker buys
+            // nothing and costs a code path that only works in one of the two
+            // builds.
+            this.tracer.setScene(traced, this.camera)
+            this.disposeTraceScene()
+            this.traced = traced
+            this.built = true
             this.stale = false
             // A handle for the harness. The accumulation is invisible from
             // outside otherwise, and 'samples stayed at 0' is not a
@@ -216,7 +214,7 @@ export class PathTraceLayer {
      * this frame instead — i.e. the tracer has nothing to show yet.
      */
     renderSample(): boolean {
-        if ((this.stale || !this.built) && !this.pending) {
+        if (this.stale || !this.built) {
             this.build()
             // The first frame after a rebuild has zero samples; rastering it
             // would flash. Trace it immediately instead.
@@ -414,8 +412,6 @@ export class PathTraceLayer {
     }
 
     dispose() {
-        this.worker?.dispose?.()
-        this.worker = null
         for (const g of this.slices.values()) g.dispose()
         this.slices.clear()
         this.baker?.dispose()

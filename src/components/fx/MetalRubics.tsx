@@ -2744,6 +2744,10 @@ sun.shadow.mapSize.set(2048, 2048)
             const info = this.renderer.info
             const w = window as any
             w.__frames = this.frames
+            // A handle on the built scene, for offline bakes. Occlusion is a
+            // property of the GEOMETRY, so it can be computed once against the
+            // real meshes rather than approximated at runtime.
+            w.__cube = { scene: this.scene, cubies: this.cubies, group: this.group }
             // the harness waits on this, so it never shoots mid-rise
             w.__settled = this.age > REST_SECONDS + RISE_SECONDS + 0.4
             w.__pt = this.tracer
