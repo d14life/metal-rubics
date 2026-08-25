@@ -1,0 +1,21 @@
+{
+  "slug": "acg-Rubber004",
+  "src": "acg",
+  "id": "Rubber004",
+  "name": "Rubber 004",
+  "category": "Rubber",
+  "mm": 75,
+  "link": "https://ambientcg.com/a/Rubber004",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Rubber004/color.webp",
+    "roughness": "textures/acg-Rubber004/roughness.webp",
+    "normal": "textures/acg-Rubber004/normal.webp",
+    "height": "textures/acg-Rubber004/height.webp",
+    "metalness": "textures/acg-Rubber004/metalness.webp",
+    "ao": "textures/acg-Rubber004/ao.webp"
+  },
+  "bytes": 1659406,
+  "syntheticMetalness": true,
+  "derivedAO": true
+}

@@ -233,6 +233,27 @@ nearest border falls from 0.5 at the centre to 0 at the rim. Albedo +22% and
 roughness +0.30 at full wear, swept to **0.55**. The two halves cannot share an
 injection site — `roughnessFactor` does not exist until its own chunk has run.
 
+## The body was 29% of the frame and had no material at all
+
+Measured on a hero crop: the cube's own plastic — the chamfer around all 54
+tiles, plus every gap — is **29.3% of the pixels**. It was a flat `color` with
+one roughness number and no maps, sitting beside six richly mapped PBR
+surfaces. A perfectly smooth mathematical plastic next to that much detail
+reads as a grey tube, and that contrast is most of why the object looked
+rendered rather than photographed.
+
+It now carries a real pack (Rubber004, measured rgb(42,44,49), roughness
+spanning 0.40-0.83 — dark and unevenly matte), pulled down to 0.26 albedo with
+`envMapIntensity` 0.18. Tiling turned out not to matter: swept 9 / 24 / 48 and
+the chamfer is only ~1.4 mm wide, so no repeat puts visible grain across it.
+
+**The structural fix mattered more than the material one.** A real cube has
+tiles set into a frame, so there is a hard step where the tile stops and a thin
+dark line of self-shadow along it. This object is one continuous rounded box
+painted in bands — no step, so material just flows over the chamfer. Adding a
+narrow, hard-edged darkening at the rim (`smoothstep(0, 0.030, toEdge)`, far
+tighter than the wear band) is what turns painted bands into inset tiles.
+
 ## Dead ends
 
 **Tried `material.color` as a brightness lever (`lift`). Failed, and it was the

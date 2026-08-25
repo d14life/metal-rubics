@@ -103,6 +103,10 @@ let MAX_ANISOTROPY = 8
 /** How hard the rim of each tile is abraded. 0 is a factory-fresh surface. */
 const EDGE_WEAR = 0.55
 
+/** The cube's own plastic. Dark, unevenly matte, and tiled tight. */
+const BODY_PACK = "acg-Rubber004"
+const BODY_REPEAT = 9
+
 const SPEC_AA = 0.5
 
 /**
@@ -781,6 +785,20 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
                                   min(cell.y, 1.0 - cell.y));
                float wear = (1.0 - smoothstep(0.0, 0.16, toEdge)) * uWear;
                diffuseColor.rgb *= 1.0 + wear * 0.22;
+
+               // THE STICKER EDGE.
+               //
+               // A real cube has tiles set into a frame, so there is a hard
+               // step where the tile stops and the plastic begins, and a thin
+               // dark line of self-shadow along it. This object is one
+               // continuous rounded box painted in bands — no step, so the
+               // material just flows over the chamfer as a smooth tube. That
+               // is the single thing that most says "painted box" rather than
+               // "assembled cube", and it costs a few pixels of gradient to
+               // fix: a narrow, hard-edged darkening right at the rim, far
+               // tighter than the wear band above it.
+               float lip = 1.0 - smoothstep(0.0, 0.030, toEdge);
+               diffuseColor.rgb *= 1.0 - lip * uWear * 0.72;
              }`
         )
 
@@ -1048,14 +1066,44 @@ function makeFaceMaterials(
         f.apply(set, animated, dispScale, pomScale, specAA, wear, tile)
         return f
     })
+    // The body is not a colour, it is a MATERIAL.
+    //
+    // It was a flat `color` with one roughness number, and it covers **29% of
+    // every frame** — the chamfer around all 54 tiles plus every gap. Sitting
+    // beside six richly mapped PBR surfaces, a perfectly smooth mathematical
+    // plastic reads as a grey tube, and that contrast is most of why the object
+    // looked rendered rather than photographed. Real moulded ABS has tool
+    // marks, micro-scratches and sheen that varies across a part.
+    //
+    // Rubber004 measured rgb(42,44,49) with roughness spanning 0.40-0.83, which
+    // is exactly that: dark, and unevenly matte. Tiled tight, because the
+    // chamfer is about 1.4 mm wide.
+    const bodyLoader = new THREE.TextureLoader()
+    const bodyMap = (name: string, colour: boolean) =>
+        loadMap(bodyLoader, BODY_PACK, name, colour, BODY_REPEAT)
+    const bodyColor = bodyMap("color", true)
+    const bodyAo = bodyMap("ao", false)
+    bodyAo.channel = 0
     const body = new THREE.MeshPhysicalMaterial({
-        color: 0x0a0d10,
-        roughness: 0.62,
+        // Scales the pack down to near-black without flattening its variation,
+        // which is the one job `color` is actually good at.
+        // Darker than it looks like it should be. The body was reading as a
+        // pale grey tube because a 0.4-roughness patch of it catches the
+        // environment squarely; pulling the albedo down and the environment
+        // back turns it into plastic that light lands on rather than bounces
+        // off.
+        color: new THREE.Color(0.26, 0.27, 0.32),
+        map: bodyColor,
+        roughnessMap: bodyMap("roughness", false),
+        normalMap: bodyMap("normal", false),
+        aoMap: bodyAo,
+        roughness: 1,
         metalness: 0,
         ior: 1.538,
         envMap: env,
-        envMapIntensity: 0.12,
+        envMapIntensity: 0.18,
     })
+    body.normalScale.set(1.4, 1.4)
     return { materials: [...faces.map((f) => f.mat), body], faces }
 }
 
