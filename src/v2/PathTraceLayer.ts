@@ -1,5 +1,6 @@
 import * as THREE from "three"
 import { WebGLPathTracer } from "three-gpu-pathtracer"
+import { GradeBaker } from "./bakeGrade"
 
 /**
  * The idle half of the raster/trace hybrid.
@@ -262,6 +263,8 @@ export class PathTraceLayer {
         return true
     }
 
+    private baker: GradeBaker | null = null
+
     /** The throwaway scene handed to the BVH, kept only so it can be freed. */
     private traced: THREE.Scene | null = null
 
@@ -282,6 +285,17 @@ export class PathTraceLayer {
         out.environment = (env?.userData?.equirect as THREE.Texture | undefined) ?? env
         out.environmentIntensity = this.scene.environmentIntensity
         out.environmentRotation.copy(this.scene.environmentRotation)
+        // The backdrop is part of the look, not scenery: v1 deliberately sits it
+        // at 2% intensity so the object is the only bright thing in frame.
+        // Leaving it null here made the tracer draw no background at all.
+        out.background = this.scene.background
+        out.backgroundBlurriness = this.scene.backgroundBlurriness
+        out.backgroundIntensity = this.scene.backgroundIntensity
+        out.backgroundRotation.copy(this.scene.backgroundRotation)
+
+        this.baker ??= new GradeBaker(this.renderer)
+        const baker = this.baker
+        const grade = (m: THREE.Material, id: string) => baker.graded(m, id)
 
         this.scene.updateMatrixWorld(true)
         this.scene.traverse((o) => {
@@ -300,11 +314,13 @@ export class PathTraceLayer {
                 }
                 if (Array.isArray(mats) && geo.groups.length > 0 && !geo.index) {
                     for (const g of geo.groups) {
-                        const m = mats[g.materialIndex ?? 0]
-                        if (m) put(sliceGroup(geo, g.start, g.count), m)
+                        const idx = g.materialIndex ?? 0
+                        const m = mats[idx]
+                        if (m) put(sliceGroup(geo, g.start, g.count), grade(m, `f${idx}`))
                     }
                 } else {
-                    put(geo, (Array.isArray(mats) ? mats[0] : mats) as THREE.Material)
+                    const m = (Array.isArray(mats) ? mats[0] : mats) as THREE.Material
+                    put(geo, grade(m, m.uuid))
                 }
                 return
             }
@@ -334,6 +350,8 @@ export class PathTraceLayer {
     }
 
     dispose() {
+        this.baker?.dispose()
+        this.baker = null
         this.tracer?.dispose()
         this.tracer = null
         this.built = false

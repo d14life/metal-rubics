@@ -724,6 +724,51 @@ attribute again, at the source. A chamfer vertex belongs to both a face and the
 body, so whichever group is written last wins it. The traced build splits
 vertices per triangle first.
 
+### Why v1 looked better at first, and what fixed it
+
+Shown side by side, v1 read as richer despite v2 computing better light. Not a
+matter of taste — v2 was throwing away most of v1's colour work:
+
+**The grade never ran.** v1 does all of it inside `onBeforeCompile` —
+saturation about luma, contrast, gain, worn rim, sticker lip. The tracer reads
+maps straight off the material and traces with its own shader, so a traced frame
+showed RAW pack colour: lava without its 1.45 gain, brick without its 1.35
+saturation, snow without the 0.5 that stops it reading blue twice.
+
+The fix is not to re-grade by eye for the tracer, which would leave two
+definitions of one look free to drift apart. `src/v2/bakeGrade.ts` runs the SAME
+arithmetic once into a texture, so both renderers read one source of truth. The
+edge wear bakes exactly rather than approximately, because the UVs span the whole
+face — a texel's own UV is all `fract(uv * 3)` needs.
+
+**The backdrop was never copied.** `buildTraceScene` set `environment` but not
+`background`, so the deliberate 2% backdrop intensity was lost.
+
+Measured after, patch by patch against v1:
+
+| face | v1 hue / sat | v2 hue / sat | Δhue |
+|---|---|---|---|
+| snow | 206° / 0.09 | 205° / 0.10 | 1° |
+| lava | 9° / 0.73 | 15° / 0.81 | 6° |
+| sand | 42° / 0.44 | 42° / 0.48 | 1° |
+
+Sand sits slightly darker — that is the traced occlusion, and it is the point.
+
+### Two more measurements that lied
+
+**A double sRGB encode looked like a bad grade.** WebGL2 converts linear to sRGB
+on the way into an sRGB framebuffer by itself, so encoding in the bake shader as
+well ran the curve twice: lava blown to yellow, sand washed pale. It reads as a
+grade tuned wrong, which is the trap — the instinct is to lower the gain, and
+that would have buried a colour-space bug under a wrong number.
+
+**`sharp().stats()` ignores `.extract()`.** It analyses the INPUT image, so three
+different patches all returned whole-frame statistics — identical to two decimal
+places across snow, lava and sand. Identical numbers from different places are
+the tell; the crop has to be materialised with `.toBuffer()` first. Worth knowing
+that `tools/material-check.mjs` was always correct here, because it crops to a
+buffer before measuring.
+
 ### A correction to an earlier note
 
 This file previously recorded that performance could not be measured because the
