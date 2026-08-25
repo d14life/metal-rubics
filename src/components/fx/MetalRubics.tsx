@@ -157,6 +157,12 @@ const EDGE_WEAR = 0.55
 const BODY_PACK = "acg-Rubber004"
 const BODY_REPEAT = 9
 
+/**
+ * Mip bias, in LOD units. Negative sharpens. -1 samples roughly the mip that
+ * would be chosen at twice the resolution.
+ */
+const LOD_BIAS = -1.5
+
 const SPEC_AA = 0.5
 
 /**
@@ -782,6 +788,7 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
         // marches towards it and its tangent frame is built in view space too.
         uSunView: { value: new THREE.Vector3(0.4, 0.7, 0.6) },
         uSpecAA: { value: SPEC_AA },
+        uLodBias: { value: LOD_BIAS },
         uWear: { value: EDGE_WEAR },
         uPomLayers: { value: 48 },
     }
@@ -796,6 +803,7 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
              uniform float uGain;
              uniform float uContrast;
              uniform float uSpecAA;
+             uniform float uLodBias;
              uniform float uWear;
              ${POM_GLSL}
              void main() {`
@@ -925,6 +933,20 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
         const body = shader.fragmentShader
             .slice(at + "void main() {".length)
             .replace(/\bv(Map|NormalMap|RoughnessMap|MetalnessMap|AoMap|EmissiveMap)Uv\b/g, "pomUv")
+            // Bias the mip selection sharper.
+            //
+            // High-frequency materials lose their identity to trilinear
+            // filtering long before low-frequency ones do: Ground054's craters
+            // survive at 1024 across a 57 mm face, but Grass001's blades and
+            // Snow010A's crystals average into flat colour — and the height
+            // maps prove the detail is THERE (grass carries stdev 0.144 against
+            // sand's 0.104). It is the sampling that loses it, not the map.
+            //
+            // GLSL ES 1.00 allows a bias argument on texture2D in the fragment
+            // stage, which is the cheapest possible fix. The aliasing it would
+            // normally cost is already handled by the specular AA above.
+            .replace(/texture2D\(\s*(\w+)\s*,\s*pomUv\s*\)/g,
+                     "texture2D( $1, pomUv, uLodBias )")
 
         shader.fragmentShader =
             head +
@@ -965,7 +987,7 @@ class FaceMaterial {
         })
     }
 
-    apply(set: FaceSet, animated: AnimatedMaps[], dispScale = 1, pomScale = 1, specAA = SPEC_AA, wear = EDGE_WEAR, tile = 1) {
+    apply(set: FaceSet, animated: AnimatedMaps[], dispScale = 1, pomScale = 1, specAA = SPEC_AA, wear = EDGE_WEAR, tile = 1, lodBias = LOD_BIAS) {
         if (set.slug !== this.slug) {
             this.loadPack(set)
             this.slug = set.slug
@@ -987,6 +1009,7 @@ class FaceMaterial {
             g.uPomScale.value = (set.pom ?? 0) * pomScale
             g.uPomShadow.value = set.pomShadow ?? 0.4
             g.uSpecAA.value = specAA
+            g.uLodBias.value = lodBias
             g.uWear.value = wear
         }
 
@@ -1114,11 +1137,12 @@ function makeFaceMaterials(
     pomScale = 1,
     specAA = SPEC_AA,
     wear = EDGE_WEAR,
-    tile = 1
+    tile = 1,
+    lodBias = LOD_BIAS
 ): { materials: THREE.MeshPhysicalMaterial[]; faces: FaceMaterial[] } {
     const faces = sets.map((set) => {
         const f = new FaceMaterial(env)
-        f.apply(set, animated, dispScale, pomScale, specAA, wear, tile)
+        f.apply(set, animated, dispScale, pomScale, specAA, wear, tile, lodBias)
         return f
     })
     // The body is not a colour, it is a MATERIAL.
@@ -1398,6 +1422,7 @@ type Config = {
     specAA?: number
     wear?: number
     tile?: number
+    lod?: number
     bg?: string
     bgBlur?: number
     bgIntensity?: number
@@ -1613,7 +1638,7 @@ class MetallicCubeScene {
     private buildFaceMaterials() {
         if (!this.env) return
         const sets = (this.cfg.faceSets ?? DEFAULT_FACE_SETS) as FaceSet[]
-        const built = makeFaceMaterials(this.env, this.animated, sets, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA, this.cfg.wear ?? EDGE_WEAR, this.cfg.tile ?? 1)
+        const built = makeFaceMaterials(this.env, this.animated, sets, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA, this.cfg.wear ?? EDGE_WEAR, this.cfg.tile ?? 1, this.cfg.lod ?? LOD_BIAS)
         this.faceMaterials = built.materials
         this.faceMats = built.faces
     }
@@ -1628,7 +1653,7 @@ class MetallicCubeScene {
         // Anything that moved under the old sets is dropped first, or a pack
         // swapped from flowing to still would keep drifting forever.
         this.animated.length = 0
-        sets.forEach((set, i) => this.faceMats[i]?.apply(set, this.animated, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA, this.cfg.wear ?? EDGE_WEAR, this.cfg.tile ?? 1))
+        sets.forEach((set, i) => this.faceMats[i]?.apply(set, this.animated, this.cfg.disp ?? 1, this.cfg.pom ?? 1, this.cfg.specAA ?? SPEC_AA, this.cfg.wear ?? EDGE_WEAR, this.cfg.tile ?? 1, this.cfg.lod ?? LOD_BIAS))
     }
 
     /**
@@ -2648,6 +2673,7 @@ interface MetallicCubeProps {
     specAA?: number
     wear?: number
     tile?: number
+    lod?: number
     /** "flat" restores the solid backdrop, for comparison. */
     bg?: string
     bgBlur?: number
@@ -2703,6 +2729,7 @@ export default function MetallicCube(props: MetallicCubeProps) {
         specAA,
         wear,
         tile,
+        lod,
         bg,
         bgBlur,
         bgIntensity,
@@ -2754,6 +2781,7 @@ export default function MetallicCube(props: MetallicCubeProps) {
         specAA,
         wear,
         tile,
+        lod,
         bg,
         bgBlur,
         bgIntensity,
@@ -2833,6 +2861,7 @@ export default function MetallicCube(props: MetallicCubeProps) {
         specAA,
         wear,
         tile,
+        lod,
         bg,
         bgBlur,
         bgIntensity,

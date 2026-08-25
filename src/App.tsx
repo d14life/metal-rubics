@@ -71,6 +71,7 @@ export default function App() {
           specAA={num("saa")}
           wear={num("wear")}
           tile={num("tile")}
+          lod={num("lod")}
           bg={q.get("bg") ?? undefined}
           bgBlur={num("bgblur")}
           bgIntensity={num("bgi")}

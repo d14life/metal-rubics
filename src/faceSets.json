@@ -32,7 +32,7 @@
     "face": "-x",
     "slug": "acg-Lava004",
     "repeat": 1.0,
-    "gain": 1,
+    "gain": 1.45,
     "sat": 1.28,
     "contrast": 1,
     "rough": 0.52,
@@ -62,9 +62,9 @@
     "slug": "acg-Snow010A",
     "repeat": 1.0,
     "gain": 1,
-    "sat": 1,
+    "sat": 0.5,
     "contrast": 1,
-    "rough": 0.28,
+    "rough": 0.5,
     "normal": 3,
     "height": 1.5,
     "metal": 1,
@@ -84,7 +84,7 @@
       0,
       0
     ],
-    "pom": 0.26
+    "pom": 0.34
   },
   {
     "face": "-y",

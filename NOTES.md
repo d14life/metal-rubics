@@ -392,6 +392,39 @@ The earlier note in this file arguing for physical scale is superseded. The
 `mm` figures are still worth having: they tell you which way to move, just not
 how far.
 
+## Fine detail was lost to mip filtering, not to the maps
+
+Grass rendered as flat green and snow as flat white while sand's craters came
+through clearly — and the height maps say the opposite should happen: grass
+carries stdev **0.144**, snow **0.135**, sand only **0.104**. The detail is in
+the map; the sampling was throwing it away.
+
+The difference is FREQUENCY. Sand's relief is large craters, which survive
+trilinear filtering at 1024 across a 57 mm face. Grass blades and snow crystals
+are high-frequency and average straight into flat colour.
+
+GLSL ES 1.00 allows a bias argument on `texture2D` in the fragment stage, so
+every map sample now takes **`uLodBias = -1.5`** — roughly the mip that would be
+chosen at twice the resolution. The aliasing that would normally cost is already
+handled by the specular AA. This is far cheaper than re-baking at 2048, which
+would put the self-contained artifact over its 16 MB ceiling.
+
+### Snow was blue twice
+
+Snow010A was chosen precisely for being blue-shifted (rgb 223,239,252) back when
+the environment was a neutral gradient. The environment is now deliberately
+cold, so the tint lands twice and snow read as baby blue against a pack that
+renders white. `sat` halved to 0.5 — not removed, because snow really is
+slightly blue — plus roughness 0.28 -> 0.5, since a glossy surface hides the
+relief that is the material's whole character.
+
+### Lava brightness belongs in gain, not exposure
+
+The pack renders bright orange-yellow molten rock; ours sat dark red. With
+exposure now set once for correctness, a single material being too dark is a
+MATERIAL problem: `gain` 1.0 -> 1.45. That is the rule from the exposure work
+being applied rather than restated.
+
 ## Dead ends
 
 **Tried `material.color` as a brightness lever (`lift`). Failed, and it was the
