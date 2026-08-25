@@ -288,6 +288,37 @@ Fixed on both sides: `BEVEL_CUT` 0.95 so the material carries onto the first
 part of the curve where a real sticker sits, and the lip narrowed to 0.014 at
 34%. An edge is a line; a hole is an area.
 
+## The pale rim along every tile edge was the chamfer RADIUS
+
+Seen from below, every tile had a pale outline down its left and lower edge. It
+looked like a material bug and it was geometry.
+
+Any dielectric turns reflective at a grazing angle — that is Fresnel, and it is
+correct. The chamfer is exactly the part of the surface seen most edge-on, so a
+generous radius means a wide band of it mirroring the environment's bright
+ceiling scrim. Real cube plastic does the same far less, because it is matte
+black under a dark surround; this environment is deliberately much brighter.
+
+**Everything else was ruled out first, by rendering it:**
+
+| suspect | verdict |
+|---|---|
+| edge wear | no change |
+| bevel material cut (0.95 / 0.99 / 0.999) | no change |
+| fill light | no change |
+| hemisphere bounce (0 / 0.45 / 0.9) | no change, luma 113.3 / 113.7 / 114.2 |
+| GTAO | no change |
+| body `envMapIntensity` 0.18 -> 0.05 | slight |
+| **chamfer radius 0.0735 -> 0.032** | **fixed it** |
+
+`ROUND_SHARE` is now 0.035, roughly half the component's original. It also
+matches the object better: a real cube has a tight edge, not a generous fillet.
+
+**The lesson is the ordering.** Five plausible material and lighting causes were
+each cheap to test and each wrong. Rendering them one at a time was slower than
+guessing but it is the only reason the right answer was found at all — and the
+right answer was in a constant nobody had touched since the component arrived.
+
 ## Dead ends
 
 **Tried `material.color` as a brightness lever (`lift`). Failed, and it was the

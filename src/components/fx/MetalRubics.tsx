@@ -1134,7 +1134,17 @@ function makeFaceMaterials(
         metalness: 0,
         ior: 1.538,
         envMap: env,
-        envMapIntensity: 0.18,
+        // 0.05, not 0.18.
+        //
+        // Any dielectric turns reflective at a grazing angle — that is Fresnel
+        // and it is correct — so the chamfer was mirroring the environment's
+        // bright ceiling scrim and reading as a pale plastic rim along the left
+        // and lower edge of every tile. Most visible from below, where the
+        // chamfer is most edge-on. Real cube plastic does the same thing, far
+        // less, because it is matte black under a dark surround; our
+        // environment is deliberately much brighter than that, so the body has
+        // to take less of it.
+        envMapIntensity: 0.05,
     })
     body.normalScale.set(1.4, 1.4)
     return { materials: [...faces.map((f) => f.mat), body], faces }
@@ -1276,7 +1286,20 @@ function groupGeometryByFace(geometry: THREE.BufferGeometry, outer: boolean[], b
 
 // The bevel, as a share of the cubie's side. Solid Cube stands the same radius
 // in by bending its corner normals; here it is real geometry.
-const ROUND_SHARE = 0.0735
+/**
+ * 0.035, down from the component's 0.0735.
+ *
+ * The chamfer is what you actually see along the left and lower edge of every
+ * tile from below, and any dielectric turns reflective at a grazing angle, so
+ * a generous radius means a wide pale rim mirroring the environment. Every
+ * other suspect was ruled out first by rendering it: edge wear, the bevel
+ * material cut, the fill light, the bounce light and AO all made no difference
+ * to that rim. Halving the radius did.
+ *
+ * It also matches the object better — a real cube has a tight edge, not a
+ * generous fillet.
+ */
+const ROUND_SHARE = 0.035
 
 /**
  * How axis-aligned a triangle's normal must be to count as the flat face
