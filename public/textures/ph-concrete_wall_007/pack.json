@@ -1,0 +1,20 @@
+{
+  "slug": "ph-concrete_wall_007",
+  "src": "ph",
+  "id": "concrete_wall_007",
+  "name": "Concrete Wall 007",
+  "category": "Concrete",
+  "mm": 2159.9998474121094,
+  "link": "https://polyhaven.com/a/concrete_wall_007",
+  "author": "Dario Barresi, Rico Cilliers, Charlotte Baglioni",
+  "maps": {
+    "color": "textures/ph-concrete_wall_007/color.webp",
+    "roughness": "textures/ph-concrete_wall_007/roughness.webp",
+    "normal": "textures/ph-concrete_wall_007/normal.webp",
+    "ao": "textures/ph-concrete_wall_007/ao.webp",
+    "height": "textures/ph-concrete_wall_007/height.webp",
+    "metalness": "textures/ph-concrete_wall_007/metalness.webp"
+  },
+  "bytes": 546792,
+  "syntheticMetalness": true
+}

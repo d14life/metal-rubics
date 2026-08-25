@@ -1,0 +1,20 @@
+{
+  "slug": "ph-painted_concrete",
+  "src": "ph",
+  "id": "painted_concrete",
+  "name": "Painted Concrete",
+  "category": "Concrete",
+  "mm": 2000,
+  "link": "https://polyhaven.com/a/painted_concrete",
+  "author": "Dario Barresi, Dimitrios Savva",
+  "maps": {
+    "color": "textures/ph-painted_concrete/color.webp",
+    "roughness": "textures/ph-painted_concrete/roughness.webp",
+    "normal": "textures/ph-painted_concrete/normal.webp",
+    "ao": "textures/ph-painted_concrete/ao.webp",
+    "height": "textures/ph-painted_concrete/height.webp",
+    "metalness": "textures/ph-painted_concrete/metalness.webp"
+  },
+  "bytes": 874726,
+  "syntheticMetalness": true
+}

@@ -1,0 +1,20 @@
+{
+  "slug": "ph-painted_brick",
+  "src": "ph",
+  "id": "painted_brick",
+  "name": "Painted Brick",
+  "category": "Brick & Block",
+  "mm": 1800.0000715255737,
+  "link": "https://polyhaven.com/a/painted_brick",
+  "author": "Amal Kumar",
+  "maps": {
+    "color": "textures/ph-painted_brick/color.webp",
+    "roughness": "textures/ph-painted_brick/roughness.webp",
+    "normal": "textures/ph-painted_brick/normal.webp",
+    "ao": "textures/ph-painted_brick/ao.webp",
+    "height": "textures/ph-painted_brick/height.webp",
+    "metalness": "textures/ph-painted_brick/metalness.webp"
+  },
+  "bytes": 892658,
+  "syntheticMetalness": true
+}

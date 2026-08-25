@@ -369,6 +369,29 @@ so a neutral material picks up a cool tint. Matching the reference there would
 mean fighting the scene's own lighting design. Ice stays flagged in the tool
 and stays as it is on purpose.
 
+## Physical texture scale was wrong, and the audit that proved it
+
+Tiling to "physically correct" real-world scale was a mistake, and it took
+rendering every face beside its own pack preview to see it. `tools/scale-audit`
+output: at repeat 2.5-3.2 grass collapsed to flat green, snow to flat white,
+and Ground054 lost its craters entirely — it became fine speckle. The pack's
+own render of Ground054 is a **cratered, moon-like surface**, and the craters
+ARE the material. Tiling them 3.2x destroys the very thing that identifies it.
+
+Everything is back to **repeat 1** — one image across the face — with parallax
+raised to 0.16-0.26 so the relief that carries each material's character is
+actually visible.
+
+**The rule that replaces "physical scale":** a texture is shot at some
+real-world size, but what the viewer identifies is its STRUCTURE. Scale it until
+the structure reads, not until the arithmetic is right. On a 57 mm object those
+two goals point in opposite directions, and the structure wins — the same
+conclusion the brick face forced earlier, arrived at from the other end.
+
+The earlier note in this file arguing for physical scale is superseded. The
+`mm` figures are still worth having: they tell you which way to move, just not
+how far.
+
 ## Dead ends
 
 **Tried `material.color` as a brightness lever (`lift`). Failed, and it was the

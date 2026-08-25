@@ -1,0 +1,20 @@
+{
+  "slug": "ph-concrete_tiles_02",
+  "src": "ph",
+  "id": "concrete_tiles_02",
+  "name": "Concrete Tiles 02",
+  "category": "Brick & Block",
+  "mm": 1825.0000476837158,
+  "link": "https://polyhaven.com/a/concrete_tiles_02",
+  "author": "Charlotte Baglioni",
+  "maps": {
+    "color": "textures/ph-concrete_tiles_02/color.webp",
+    "roughness": "textures/ph-concrete_tiles_02/roughness.webp",
+    "normal": "textures/ph-concrete_tiles_02/normal.webp",
+    "ao": "textures/ph-concrete_tiles_02/ao.webp",
+    "height": "textures/ph-concrete_tiles_02/height.webp",
+    "metalness": "textures/ph-concrete_tiles_02/metalness.webp"
+  },
+  "bytes": 370150,
+  "syntheticMetalness": true
+}

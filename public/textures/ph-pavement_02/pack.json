@@ -1,0 +1,20 @@
+{
+  "slug": "ph-pavement_02",
+  "src": "ph",
+  "id": "pavement_02",
+  "name": "Pavement 02",
+  "category": "Brick & Block",
+  "mm": 2119.999647140503,
+  "link": "https://polyhaven.com/a/pavement_02",
+  "author": "Dario Barresi, Charlotte Baglioni",
+  "maps": {
+    "color": "textures/ph-pavement_02/color.webp",
+    "roughness": "textures/ph-pavement_02/roughness.webp",
+    "normal": "textures/ph-pavement_02/normal.webp",
+    "ao": "textures/ph-pavement_02/ao.webp",
+    "height": "textures/ph-pavement_02/height.webp",
+    "metalness": "textures/ph-pavement_02/metalness.webp"
+  },
+  "bytes": 1261780,
+  "syntheticMetalness": true
+}

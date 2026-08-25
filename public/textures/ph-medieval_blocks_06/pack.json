@@ -1,0 +1,20 @@
+{
+  "slug": "ph-medieval_blocks_06",
+  "src": "ph",
+  "id": "medieval_blocks_06",
+  "name": "Medieval Blocks 06",
+  "category": "Brick & Block",
+  "mm": 2000,
+  "link": "https://polyhaven.com/a/medieval_blocks_06",
+  "author": "Rob Tuytel",
+  "maps": {
+    "color": "textures/ph-medieval_blocks_06/color.webp",
+    "roughness": "textures/ph-medieval_blocks_06/roughness.webp",
+    "normal": "textures/ph-medieval_blocks_06/normal.webp",
+    "ao": "textures/ph-medieval_blocks_06/ao.webp",
+    "height": "textures/ph-medieval_blocks_06/height.webp",
+    "metalness": "textures/ph-medieval_blocks_06/metalness.webp"
+  },
+  "bytes": 1089434,
+  "syntheticMetalness": true
+}

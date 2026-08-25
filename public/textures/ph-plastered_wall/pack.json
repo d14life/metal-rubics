@@ -1,0 +1,20 @@
+{
+  "slug": "ph-plastered_wall",
+  "src": "ph",
+  "id": "plastered_wall",
+  "name": "Plastered Wall",
+  "category": "Concrete",
+  "mm": 1999.9996423721313,
+  "link": "https://polyhaven.com/a/plastered_wall",
+  "author": "Amal Kumar",
+  "maps": {
+    "color": "textures/ph-plastered_wall/color.webp",
+    "roughness": "textures/ph-plastered_wall/roughness.webp",
+    "normal": "textures/ph-plastered_wall/normal.webp",
+    "ao": "textures/ph-plastered_wall/ao.webp",
+    "height": "textures/ph-plastered_wall/height.webp",
+    "metalness": "textures/ph-plastered_wall/metalness.webp"
+  },
+  "bytes": 1159246,
+  "syntheticMetalness": true
+}

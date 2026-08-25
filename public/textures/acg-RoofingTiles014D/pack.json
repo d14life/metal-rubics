@@ -1,0 +1,20 @@
+{
+  "slug": "acg-RoofingTiles014D",
+  "src": "acg",
+  "id": "RoofingTiles014D",
+  "name": "Roofing Tiles 014 D",
+  "category": "Roofing Tiles",
+  "mm": 290,
+  "link": "https://ambientcg.com/a/RoofingTiles014D",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-RoofingTiles014D/color.webp",
+    "roughness": "textures/acg-RoofingTiles014D/roughness.webp",
+    "normal": "textures/acg-RoofingTiles014D/normal.webp",
+    "ao": "textures/acg-RoofingTiles014D/ao.webp",
+    "height": "textures/acg-RoofingTiles014D/height.webp",
+    "metalness": "textures/acg-RoofingTiles014D/metalness.webp"
+  },
+  "bytes": 1195448,
+  "syntheticMetalness": true
+}
