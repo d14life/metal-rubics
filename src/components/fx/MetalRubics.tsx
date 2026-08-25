@@ -1268,7 +1268,13 @@ function applyWholeFaceUVs(
     uv.needsUpdate = true
 }
 
-function groupGeometryByFace(geometry: THREE.BufferGeometry, outer: boolean[], bevelCut?: number) {
+function groupGeometryByFace(
+    geometry: THREE.BufferGeometry,
+    outer: boolean[],
+    side: number,
+    radius: number,
+    creep?: number
+) {
     const normals = geometry.getAttribute("normal")
     const positions = geometry.getAttribute("position")
     let index = geometry.getIndex()
@@ -1299,17 +1305,34 @@ function groupGeometryByFace(geometry: THREE.BufferGeometry, outer: boolean[], b
                 face = f
             }
         }
-        // A triangle only wears a world material if its normal is essentially
-        // axis-aligned — that is, if it is on the FLAT part of the face.
+        // The normal decides WHICH face a triangle belongs to. It must not also
+        // decide whether that triangle is on the flat part — that was the bug.
         //
-        // Bucketing purely by dominant normal hands each bevel triangle to
-        // whichever neighbour wins by a hair, so the top chamfer of a front
-        // cubelet wears the TOP face's material: a white snow lip cutting into
-        // every lava square. The squares then read as ragged rather than as
-        // tiles. Sending the whole chamfer to the body instead gives what a
-        // real cube has — a flat sticker with dark plastic around it — and the
-        // edge is then crisp and identical on all six faces.
-        const flat = best >= (bevelCut ?? BEVEL_CUT)
+        // Splitting flat from chamfer by normal hands each bevel triangle to
+        // whichever neighbour wins by a hair, so a chamfer curling AWAY from
+        // the camera still wears its own face's material and shows as a thin
+        // lip of the wrong world along the silhouette — a green grass line over
+        // the top edge of a snow tile. Measured at 4 segments, a cut of 0.95
+        // put 96 of the 108 material-wearing triangles on the chamfer.
+        //
+        // No threshold fixes it, because the chamfer's most axis-aligned
+        // triangle moves with tessellation: its dot is 0.965 at 2 segments and
+        // 0.998 at 10, so any constant either leaks or eats the tile. Position
+        // has no such problem — the flat region is exactly the area within
+        // `radius` of neither other axis, which is 12 triangles at every
+        // segment count. It is also what a sticker physically IS: a flat
+        // rectangle inset from a rounded edge, with plastic around it.
+        const px = (positions.getX(a) + positions.getX(b) + positions.getX(c)) / 3
+        const py = (positions.getY(a) + positions.getY(b) + positions.getY(c)) / 3
+        const pz = (positions.getZ(a) + positions.getZ(b) + positions.getZ(c)) / 3
+        const centroid = [px, py, pz]
+        // `creep` lets the sticker run onto the curve, as a share of the
+        // chamfer radius. 0 stops it exactly where the flat face stops.
+        const limit = side / 2 - radius + radius * (creep ?? STICKER_CREEP) + 1e-6
+        const axis = face >> 1
+        const flat =
+            Math.abs(centroid[(axis + 1) % 3]) <= limit &&
+            Math.abs(centroid[(axis + 2) % 3]) <= limit
         buckets[flat && outer[face] ? face : 6].push(a, b, c)
     }
 
@@ -1348,18 +1371,16 @@ function groupGeometryByFace(geometry: THREE.BufferGeometry, outer: boolean[], b
 const ROUND_SHARE = 0.035
 
 /**
- * How axis-aligned a triangle's normal must be to count as the flat face
- * rather than the chamfer. 1.0 would be exactly flat; a hair below it catches
- * the first ring of bevel tessellation without letting the curve through.
+ * How far the sticker is allowed to run onto the chamfer, as a share of the
+ * chamfer radius. 0 stops it exactly where the flat face stops.
+ *
+ * This replaced a normal-angle threshold, which could not work at any value:
+ * the chamfer's most axis-aligned triangle moves with tessellation (dot 0.965
+ * at 2 segments, 0.998 at 10), so every constant either let a neighbouring
+ * world's material show as a lip along the silhouette, or swallowed the tile.
+ * Position is exact at every segment count.
  */
-/**
- * 0.95, not 0.999. At 0.999 only the perfectly flat centre of a tile wore its
- * material and the entire chamfer went to the body, so each square had a dark
- * border and read as though the texture had failed to reach its edge — a hole
- * rather than an edge. 0.95 lets the material carry onto the first part of the
- * curve, which is where a real sticker sits.
- */
-const BEVEL_CUT = 0.95
+const STICKER_CREEP = 0
 // Raised from 3: a displacement map needs vertices to displace, and at 3 the
 // flat faces had almost none, so all "relief" was a normal-map fake with no
 // silhouette. 26 cubelets at 6 segments is still a trivial mesh.
@@ -1831,7 +1852,7 @@ class MetallicCubeScene {
                         k === 0,
                     ]
                     if (this.cfg.colorMode === "materials") {
-                        groupGeometryByFace(geometry, outerFaces, this.cfg.bevel)
+                        groupGeometryByFace(geometry, outerFaces, side, radius, this.cfg.bevel)
                         applyWholeFaceUVs(geometry, [
                             centreOf(i, grid),
                             centreOf(j, grid),

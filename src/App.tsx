@@ -58,7 +58,7 @@ export default function App() {
         <MetalRubics
           colorMode="materials"
           gap={3}
-          rotation={{ x: 0, y: num("yaw", 11)!, z: 0 }}
+          rotation={{ x: num("pitch", 0)!, y: num("yaw", 11)!, z: 0 }}
           sizePercent={100}
           faceSets={sets}
           hdri={env.hdri}

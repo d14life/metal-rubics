@@ -572,6 +572,68 @@ gate specular occlusion at all and every recess mirrors the whole environment.
 - **`DEFAULTS.colorMode` fails `tsc -b`** (`string` vs the literal union). This is
   in the component as supplied and was deliberately left alone.
 
+## The sticker edge: why a normal threshold could never work
+
+The complaint was that the material "comes out of the square just a bit". It
+did: a thin lip of a *neighbouring* world's material ran along the silhouette —
+a green grass line over the top edge of a snow tile, a warm line down the right
+of a sand one. Only visible where a chamfer curls AWAY from the camera, which is
+why the hero angle mostly hid it.
+
+The cause was using the triangle normal for two different jobs. It is the right
+tool for deciding WHICH face a triangle belongs to, and the wrong tool for
+deciding whether it is on the flat part. Measured on one cubelet at 4 segments:
+
+| cut | triangles wearing the material | on the flat face | on the chamfer |
+|---|---|---|---|
+| 0.90 | 252 | 12 | 240 |
+| **0.95** (shipped) | 108 | 12 | **96** |
+| 0.99 | 36 | 12 | 24 |
+| 0.999 | 12 | 12 | 0 |
+
+89% of the material-wearing triangles were on the curve. Worse, no constant
+fixes it, because the chamfer's most axis-aligned triangle moves with
+tessellation:
+
+| segments | chamfer's max dot | flat-face triangles |
+|---|---|---|
+| 2 | 0.965 | 12 |
+| 4 | 0.990 | 12 |
+| 10 | 0.998 | 12 |
+
+Any threshold either leaks at high tessellation or eats the tile at low. The
+flat face, though, is **exactly 12 triangles at every segment count** — because
+position identifies it exactly: the region within `radius` of neither other
+axis. That is also what a sticker physically is, a flat rectangle inset from a
+rounded edge, so the model now matches the object.
+
+`STICKER_CREEP` replaced `BEVEL_CUT`: how far the sticker may run onto the
+curve, as a share of the chamfer radius. 0 stops it where the flat face stops.
+Counted at the hero yaw, where grass sits on a hidden face so every green pixel
+is by definition a bleed:
+
+| creep | green pixels | strongest excess |
+|---|---|---|
+| **0** (now) | **0** | 7 |
+| 0.25 | 853 | 25 |
+| 0.5 | 1,284 | 30 |
+| 1.0 (~ the old behaviour) | 1,301 | 30 |
+
+Tile coverage fell 27.66% -> 27.12% of frame, a 1.9% relative change — the
+squares did not shrink, the wrong-material lip left. The before/after difference
+image is the whole argument: it lights up as the outline of every tile and
+nothing else, with interiors, background, shadow and UI all identically black.
+
+A caution for later: this was invisible in `material-check`, which shoots each
+face head-on. Head-on is the one angle at which a chamfer cannot show. It took
+`edge-angles` and a 6x magnified crop to see it at all.
+
+```bash
+node tools/edge-bleed.mjs 0 0.5 1   # the ridge, magnified, per creep value
+node tools/edge-angles.mjs          # every angle that has hidden a bug
+node tools/bleed-count.mjs 0 1      # the bleed as a number
+```
+
 ## The harness
 
 ```bash
@@ -603,4 +665,5 @@ node tools/pick-test.mjs water 3   # drive the picker headless, end to end
 
 Query params for inspecting the build by hand:
 `?freeze=1` hold still · `?face=0..5` one side head-on · `?scramble=0` no turns ·
-`?dist=6.7` the old wide lens · `?key=0&rim=0&kick=0` kill lights individually.
+`?dist=6.7` the old wide lens · `?key=0&rim=0&kick=0` kill lights individually ·
+`?yaw=` and `?pitch=` to walk round the object, which is how edge faults are found.
