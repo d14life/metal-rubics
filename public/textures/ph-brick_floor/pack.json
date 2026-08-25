@@ -1,0 +1,20 @@
+{
+  "slug": "ph-brick_floor",
+  "src": "ph",
+  "id": "brick_floor",
+  "name": "Brick Floor",
+  "category": "Brick & Block",
+  "mm": 500,
+  "link": "https://polyhaven.com/a/brick_floor",
+  "author": "Rob Tuytel",
+  "maps": {
+    "color": "textures/ph-brick_floor/color.webp",
+    "roughness": "textures/ph-brick_floor/roughness.webp",
+    "normal": "textures/ph-brick_floor/normal.webp",
+    "ao": "textures/ph-brick_floor/ao.webp",
+    "height": "textures/ph-brick_floor/height.webp",
+    "metalness": "textures/ph-brick_floor/metalness.webp"
+  },
+  "bytes": 708784,
+  "syntheticMetalness": true
+}

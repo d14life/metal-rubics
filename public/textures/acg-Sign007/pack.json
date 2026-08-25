@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Sign007",
+  "src": "acg",
+  "id": "Sign007",
+  "name": "Sign 007",
+  "category": "Sign",
+  "mm": 25,
+  "link": "https://ambientcg.com/a/Sign007",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Sign007/color.webp",
+    "roughness": "textures/acg-Sign007/roughness.webp",
+    "normal": "textures/acg-Sign007/normal.webp",
+    "height": "textures/acg-Sign007/height.webp",
+    "metalness": "textures/acg-Sign007/metalness.webp",
+    "ao": "textures/acg-Sign007/ao.webp"
+  },
+  "bytes": 168010,
+  "derivedAO": true
+}

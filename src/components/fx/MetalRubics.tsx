@@ -75,7 +75,35 @@ const CAMERA_DISTANCE_UNITS = 26
  * lit by a painted gradient and the analytic lights were doing all the work.
  * With a real HDRI carrying the load that reads as simply dark. Swept.
  */
-const EXPOSURE_EV = 0.5
+/**
+ * The view transform. This is the single largest control over how saturated
+ * the whole image looks, and it is easy to mistake for a texture problem.
+ * AgX desaturates highlights hard by design — that filmic restraint is the
+ * entire point of it — so on a scene with strong material colour it reads as
+ * dull. Khronos PBR Neutral rolls off without pulling chroma out.
+ */
+const TONE_MAPS: Record<string, THREE.ToneMapping> = {
+    agx: THREE.AgXToneMapping,
+    neutral: THREE.NeutralToneMapping,
+    aces: THREE.ACESFilmicToneMapping,
+    cineon: THREE.CineonToneMapping,
+    reinhard: THREE.ReinhardToneMapping,
+    linear: THREE.LinearToneMapping,
+}
+/**
+ * Khronos PBR Neutral, not AgX.
+ *
+ * AgX desaturates highlights hard — that filmic restraint IS the look, and on
+ * a scene whose whole subject is material colour it reads as dull. Measured on
+ * the same frame: AgX gave mean 89.8 with stdev 66.4; Neutral gave 69.6 with
+ * stdev **77.7** — darker overall but markedly more chroma and contrast, which
+ * is exactly the trade this object wants. Neutral is designed to preserve
+ * material appearance rather than impose a film curve, and that is the job
+ * here. Exposure is raised to pay back the mean.
+ */
+const DEFAULT_TONEMAP = "neutral"
+
+const EXPOSURE_EV = 0.9
 
 // A 64-face PMREM probe cannot represent roughness below this; anything
 // glossier has to get its highlight from an analytic light instead.
@@ -797,8 +825,13 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
                // "assembled cube", and it costs a few pixels of gradient to
                // fix: a narrow, hard-edged darkening right at the rim, far
                // tighter than the wear band above it.
-               float lip = 1.0 - smoothstep(0.0, 0.030, toEdge);
-               diffuseColor.rgb *= 1.0 - lip * uWear * 0.72;
+               // Narrower and much softer than the first attempt. At 0.030
+               // wide and 72% dark it stopped reading as the shadow line under
+               // a tile edge and started reading as a GAP — as though the
+               // material had failed to reach the border. An edge is a line;
+               // a hole is an area.
+               float lip = 1.0 - smoothstep(0.0, 0.014, toEdge);
+               diffuseColor.rgb *= 1.0 - lip * uWear * 0.34;
              }`
         )
 
@@ -1179,7 +1212,7 @@ function applyWholeFaceUVs(
     uv.needsUpdate = true
 }
 
-function groupGeometryByFace(geometry: THREE.BufferGeometry, outer: boolean[]) {
+function groupGeometryByFace(geometry: THREE.BufferGeometry, outer: boolean[], bevelCut?: number) {
     const normals = geometry.getAttribute("normal")
     const positions = geometry.getAttribute("position")
     let index = geometry.getIndex()
@@ -1220,7 +1253,7 @@ function groupGeometryByFace(geometry: THREE.BufferGeometry, outer: boolean[]) {
         // tiles. Sending the whole chamfer to the body instead gives what a
         // real cube has — a flat sticker with dark plastic around it — and the
         // edge is then crisp and identical on all six faces.
-        const flat = best >= BEVEL_CUT
+        const flat = best >= (bevelCut ?? BEVEL_CUT)
         buckets[flat && outer[face] ? face : 6].push(a, b, c)
     }
 
@@ -1250,7 +1283,14 @@ const ROUND_SHARE = 0.0735
  * rather than the chamfer. 1.0 would be exactly flat; a hair below it catches
  * the first ring of bevel tessellation without letting the curve through.
  */
-const BEVEL_CUT = 0.999
+/**
+ * 0.95, not 0.999. At 0.999 only the perfectly flat centre of a tile wore its
+ * material and the entire chamfer went to the body, so each square had a dark
+ * border and read as though the texture had failed to reach its edge — a hole
+ * rather than an edge. 0.95 lets the material carry onto the first part of the
+ * curve, which is where a real sticker sits.
+ */
+const BEVEL_CUT = 0.95
 // Raised from 3: a displacement map needs vertices to displace, and at 3 the
 // flat faces had almost none, so all "relief" was a normal-map fake with no
 // silhouette. 26 cubelets at 6 segments is still a trivial mesh.
@@ -1318,6 +1358,10 @@ type Config = {
     bgIntensity?: number
     bloom?: number
     bloomThreshold?: number
+    tonemap?: string
+    /** How much of the chamfer the tile covers. Lower = tile reaches further. */
+    bevel?: number
+    /** Which view transform. AgX is muted by design; Neutral keeps chroma. */
     /** Fill-light level. A studio rig without a fill has no shadow detail. */
     fillOn?: number
     /** Floor bounce level — the one genuinely indirect light in the scene. */
@@ -1488,7 +1532,7 @@ class MetallicCubeScene {
         this.group.add(this.pivot)
 
         // One view transform, once. Exposure as stops so it can be reasoned about.
-        this.renderer.toneMapping = THREE.AgXToneMapping
+        this.renderer.toneMapping = TONE_MAPS[cfg.tonemap ?? DEFAULT_TONEMAP] ?? THREE.AgXToneMapping
         this.renderer.toneMappingExposure = Math.pow(2, cfg.exposure ?? EXPOSURE_EV)
         MAX_ANISOTROPY = this.renderer.capabilities.getMaxAnisotropy()
         // renderer.info resets on every render() call and the composer issues
@@ -1717,7 +1761,7 @@ class MetallicCubeScene {
                         k === 0,
                     ]
                     if (this.cfg.colorMode === "materials") {
-                        groupGeometryByFace(geometry, outerFaces)
+                        groupGeometryByFace(geometry, outerFaces, this.cfg.bevel)
                         applyWholeFaceUVs(geometry, [
                             centreOf(i, grid),
                             centreOf(j, grid),
@@ -2207,7 +2251,7 @@ sun.shadow.mapSize.set(2048, 2048)
         this.renderer.setClearColor(0x000000, 0)
         // OutputPass reads renderer.toneMapping and applies it itself, so the
         // renderer must not also apply it to the RenderPass output.
-        this.renderer.toneMapping = THREE.AgXToneMapping
+        this.renderer.toneMapping = TONE_MAPS[this.cfg.tonemap ?? DEFAULT_TONEMAP] ?? THREE.AgXToneMapping
         this.renderer.toneMappingExposure = Math.pow(2, this.cfg.exposure ?? EXPOSURE_EV)
         composer.setSize(Math.max(1, this.width), Math.max(1, this.height))
     }
@@ -2565,6 +2609,9 @@ interface MetallicCubeProps {
     bgIntensity?: number
     bloom?: number
     bloomThreshold?: number
+    tonemap?: string
+    /** How much of the chamfer the tile covers. Lower = tile reaches further. */
+    bevel?: number
     fillOn?: number
     bounceOn?: number
     aoRadius?: number
@@ -2616,6 +2663,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         bgIntensity,
         bloom,
         bloomThreshold,
+        tonemap,
+        bevel,
         fillOn,
         bounceOn,
         aoRadius,
@@ -2665,6 +2714,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         bgIntensity,
         bloom,
         bloomThreshold,
+        tonemap,
+        bevel,
         fillOn,
         bounceOn,
         aoRadius,
@@ -2742,6 +2793,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         bgIntensity,
         bloom,
         bloomThreshold,
+        tonemap,
+        bevel,
         fillOn,
         bounceOn,
         aoRadius,

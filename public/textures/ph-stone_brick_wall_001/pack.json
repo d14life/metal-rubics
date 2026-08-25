@@ -1,0 +1,20 @@
+{
+  "slug": "ph-stone_brick_wall_001",
+  "src": "ph",
+  "id": "stone_brick_wall_001",
+  "name": "Stone Brick Wall 001",
+  "category": "Brick & Block",
+  "mm": 2500,
+  "link": "https://polyhaven.com/a/stone_brick_wall_001",
+  "author": "Dimitrios Savva, Rico Cilliers",
+  "maps": {
+    "color": "textures/ph-stone_brick_wall_001/color.webp",
+    "roughness": "textures/ph-stone_brick_wall_001/roughness.webp",
+    "normal": "textures/ph-stone_brick_wall_001/normal.webp",
+    "ao": "textures/ph-stone_brick_wall_001/ao.webp",
+    "height": "textures/ph-stone_brick_wall_001/height.webp",
+    "metalness": "textures/ph-stone_brick_wall_001/metalness.webp"
+  },
+  "bytes": 1052974,
+  "syntheticMetalness": true
+}

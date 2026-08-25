@@ -76,6 +76,8 @@ export default function App() {
           bgIntensity={num("bgi")}
           bloom={num("bloom")}
           bloomThreshold={num("bloomt")}
+          tonemap={q.get("tm") ?? undefined}
+          bevel={num("bevel")}
           fillOn={num("fill")}
           bounceOn={num("bounce")}
           aoRadius={num("aor")}

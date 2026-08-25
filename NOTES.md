@@ -254,6 +254,40 @@ painted in bands — no step, so material just flows over the chamfer. Adding a
 narrow, hard-edged darkening at the rim (`smoothstep(0, 0.030, toEdge)`, far
 tighter than the wear band) is what turns painted bands into inset tiles.
 
+## "The colours look dull" was the tone mapper, not the textures
+
+Same frame, same materials, only the view transform changed:
+
+| transform | mean | stdev |
+|---|---|---|
+| AgX | 89.8 | 66.4 |
+| **Khronos PBR Neutral** | 69.6 | **77.7** |
+| ACES Filmic | 83.3 | 78.5 |
+| Cineon | 82.5 | 74.3 |
+
+AgX desaturates highlights hard — that filmic restraint IS the look — and on a
+scene whose entire subject is material colour it reads as washed out. The lava
+face goes from salmon under AgX to genuinely red under any of the others.
+**Neutral is designed to preserve material appearance rather than impose a film
+curve**, which is exactly the job here. Darker overall, so exposure moved
+EV 0.5 -> 0.9 to pay the mean back; chroma and contrast both stay up.
+
+Worth naming as a class of mistake: this looked like a texture problem for a
+long time, and no amount of per-face saturation would have fixed it properly,
+because the desaturation was happening downstream of every material control.
+
+## Tiles that did not reach their own edge
+
+`BEVEL_CUT` at 0.999 meant only the perfectly flat centre of a tile wore its
+material and the whole chamfer went to the body — so every square had a dark
+border and read as though the texture had failed to fill it. Combined with a
+sticker-edge line that was 0.030 wide and 72% dark, the border stopped reading
+as an edge and started reading as a **hole**.
+
+Fixed on both sides: `BEVEL_CUT` 0.95 so the material carries onto the first
+part of the curve where a real sticker sits, and the lip narrowed to 0.014 at
+34%. An edge is a line; a hole is an area.
+
 ## Dead ends
 
 **Tried `material.color` as a brightness lever (`lift`). Failed, and it was the

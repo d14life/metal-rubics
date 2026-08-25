@@ -1,0 +1,20 @@
+{
+  "slug": "ph-large_floor_tiles_02",
+  "src": "ph",
+  "id": "large_floor_tiles_02",
+  "name": "Large Floor Tiles 02",
+  "category": "Brick & Block",
+  "mm": 3000,
+  "link": "https://polyhaven.com/a/large_floor_tiles_02",
+  "author": "Rob Tuytel",
+  "maps": {
+    "color": "textures/ph-large_floor_tiles_02/color.webp",
+    "roughness": "textures/ph-large_floor_tiles_02/roughness.webp",
+    "normal": "textures/ph-large_floor_tiles_02/normal.webp",
+    "ao": "textures/ph-large_floor_tiles_02/ao.webp",
+    "height": "textures/ph-large_floor_tiles_02/height.webp",
+    "metalness": "textures/ph-large_floor_tiles_02/metalness.webp"
+  },
+  "bytes": 701970,
+  "syntheticMetalness": true
+}

@@ -1,0 +1,20 @@
+{
+  "slug": "ph-brick_pavement_03",
+  "src": "ph",
+  "id": "brick_pavement_03",
+  "name": "Brick Pavement 03",
+  "category": "Brick & Block",
+  "mm": 2500,
+  "link": "https://polyhaven.com/a/brick_pavement_03",
+  "author": "Charlotte Baglioni",
+  "maps": {
+    "color": "textures/ph-brick_pavement_03/color.webp",
+    "roughness": "textures/ph-brick_pavement_03/roughness.webp",
+    "normal": "textures/ph-brick_pavement_03/normal.webp",
+    "ao": "textures/ph-brick_pavement_03/ao.webp",
+    "height": "textures/ph-brick_pavement_03/height.webp",
+    "metalness": "textures/ph-brick_pavement_03/metalness.webp"
+  },
+  "bytes": 815294,
+  "syntheticMetalness": true
+}

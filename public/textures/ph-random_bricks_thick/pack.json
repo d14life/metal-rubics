@@ -1,0 +1,20 @@
+{
+  "slug": "ph-random_bricks_thick",
+  "src": "ph",
+  "id": "random_bricks_thick",
+  "name": "Random Bricks Thick",
+  "category": "Brick & Block",
+  "mm": 1000,
+  "link": "https://polyhaven.com/a/random_bricks_thick",
+  "author": "Rob Tuytel",
+  "maps": {
+    "color": "textures/ph-random_bricks_thick/color.webp",
+    "roughness": "textures/ph-random_bricks_thick/roughness.webp",
+    "normal": "textures/ph-random_bricks_thick/normal.webp",
+    "ao": "textures/ph-random_bricks_thick/ao.webp",
+    "height": "textures/ph-random_bricks_thick/height.webp",
+    "metalness": "textures/ph-random_bricks_thick/metalness.webp"
+  },
+  "bytes": 1191054,
+  "syntheticMetalness": true
+}
