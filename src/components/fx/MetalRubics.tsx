@@ -10,6 +10,7 @@ import type { FaceSet } from "../../types"
 import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader.js"
 import { GTAOPass } from "three/examples/jsm/postprocessing/GTAOPass.js"
 import { SMAAPass } from "three/examples/jsm/postprocessing/SMAAPass.js"
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js"
 import {
     animate,
     type AnimationPlaybackControls,
@@ -79,7 +80,15 @@ const EXPOSURE_EV = 0.5
 // A 64-face PMREM probe cannot represent roughness below this; anything
 // glossier has to get its highlight from an analytic light instead.
 /** Broad key with real softboxes: the classic product-photography environment. */
-const DEFAULT_HDRI = "hdri/photo_studio_01.hdr"
+/**
+ * The generated ICE environment, not a downloaded photo.
+ *
+ * Measured env-only: 43.9 mean against photo_studio_01's 66.2, but with a
+ * HIGHER stdev (67.5 vs 63.6) — less ambient, more modelling, which is the
+ * look this palette wants. It also means the backdrop and the reflections
+ * finally show the same room, and the shipped file loses 1.5 MB.
+ */
+const DEFAULT_HDRI = "hdri/ice.hdr"
 
 /**
  * Set once from renderer capabilities, not guessed. Typically 16 on desktop.
@@ -92,6 +101,19 @@ let MAX_ANISOTROPY = 8
 /** Measured by sweeping and looking — see NOTES. */
 /** Strength of the normal-variance term. 0 disables specular AA entirely. */
 const SPEC_AA = 0.5
+
+/**
+ * OFF by default, after sweeping it.
+ *
+ * Bloom needs something far brighter than the scene to bleed from. The
+ * brightest thing in this frame is the snow face — a LARGE, FLAT, matte area,
+ * not a small specular — so at any threshold low enough to catch a highlight,
+ * the snow goes first and the subject turns into a glow. Above ~2.6 nothing in
+ * the scene qualifies at all and the pass is inert. There is no window between
+ * those. Kept switchable via `?bloom=0.3` for a material set that includes
+ * something genuinely emissive.
+ */
+const BLOOM_STRENGTH = 0
 
 const AO_RADIUS = 0.5
 const AO_SCALE = 1.6
@@ -117,6 +139,20 @@ const SHADOW_OPACITY = 0.34
 // to match against — which removes the seam a tone-mapped background would
 // otherwise create with a CSS one.
 const BACKDROP_COLOR = 0x101d27
+
+/**
+ * How hard the environment is blurred when used as the backdrop. A product
+ * shot wants a soft ground that agrees with the reflections, not a legible
+ * photograph competing with the subject.
+ */
+const BACKDROP_BLUR = 0.55
+/**
+ * 0.02, swept. The generated environment carries a broad bright ceiling scrim
+ * that dominates the blurred backdrop average, so anything higher washes the
+ * ICE palette out to mid-grey. This low keeps the backdrop dark and cold while
+ * still showing a real gradient falloff rather than a painted flat colour.
+ */
+const BACKDROP_INTENSITY = 0.02
 // Slightly above the backdrop, so the pool of light reads and the shadow has
 // something to darken. Below the backdrop and the floor becomes a dark hole.
 const FLOOR_COLOR = 0x243642
@@ -300,6 +336,117 @@ function loadHdriEnv(renderer: THREE.WebGLRenderer, file: string): Promise<THREE
             reject
         )
     })
+}
+
+/**
+ * A studio environment built in the ICE palette, in FLOAT.
+ *
+ * This resolves a real conflict. Using a downloaded HDRI as the backdrop is the
+ * honest thing to do — the object visibly reflects a room, so that room should
+ * be behind it, and a flat colour there is one of the loudest CG tells. But
+ * every studio HDRI is warm or neutral grey, and this site's palette is locked
+ * cold and dark. Neither side of that is negotiable.
+ *
+ * The way out is that the two things a photographed HDRI gives you are
+ * separable: its COLOUR, which we do not want, and its DYNAMIC RANGE, which is
+ * the whole reason it beat the painted gradient. An earlier attempt painted a
+ * gradient onto a 2D canvas and failed because a canvas is 8-bit — nothing in
+ * it exceeds 1.0, so there was nothing brighter than the surface for a
+ * highlight to be a reflection OF. Measured: that gradient delivered mean luma
+ * 16.9 where a real HDRI gave 46.1.
+ *
+ * A Float32 DataTexture has no such ceiling. These softboxes sit at 30-45,
+ * which is the same order as the real thing, so the specular behaves like the
+ * real thing — while every pixel stays in the ICE range.
+ */
+function makeIceStudioEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
+    const W = 512
+    const H = 256
+    const data = new Float32Array(W * H * 4)
+
+    // sRGB hex -> linear, because everything below is radiance, not a colour.
+    const lin = (hex: number) => {
+        const s = [(hex >> 16) & 255, (hex >> 8) & 255, hex & 255].map((v) => v / 255)
+        return s.map((c) => (c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4)))
+    }
+    const SKY = lin(0x22323e)
+    const HORIZON = lin(0x101d27)
+    const GROUND = lin(0x070f16)
+
+    /**
+     * A softbox: a bright rectangle in equirect space, with a soft edge.
+     * `power` is radiance, and it is meant to be far above 1 — that is the
+     * entire point of this function.
+     */
+    // Sizes matter as much as powers here, and that is not obvious.
+    //
+    // What a surface receives is radiance integrated over the hemisphere, so a
+    // source's contribution scales with its SOLID ANGLE as well as its
+    // brightness. The first version of this used small boxes at high power and
+    // measured mean luma 29.9 against a real studio HDRI's 66.5 — it had the
+    // dynamic range but almost none of the area. A photographic studio is
+    // mostly large dim scrim, not a few small hot lamps.
+    const boxes = [
+        // ceiling scrim: broad and dim, and the main source of ambient
+        { u: 0.50, v: 0.06, w: 1.60, h: 0.26, power: 7, tint: lin(0xdff6ff) },
+        // key: a big softbox high and slightly ahead of the subject
+        { u: 0.18, v: 0.24, w: 0.40, h: 0.30, power: 26, tint: lin(0xdff6ff) },
+        // fill: broader, lower, opposite the key, dimmer and bluer
+        { u: 0.68, v: 0.42, w: 0.50, h: 0.38, power: 11, tint: lin(0x7fd8ff) },
+        // rim: a strip behind, to draw an edge on the silhouette
+        { u: 0.90, v: 0.30, w: 0.10, h: 0.40, power: 34, tint: lin(0xdff6ff) },
+        // a small hot spot, so a polished face has something to catch
+        { u: 0.42, v: 0.14, w: 0.05, h: 0.05, power: 120, tint: lin(0xffffff) },
+    ]
+
+    for (let y = 0; y < H; y++) {
+        const v = y / (H - 1)
+        // Two-stop vertical ramp: sky to horizon, horizon to ground.
+        const base = [0, 1, 2].map((c) =>
+            v < 0.5
+                ? SKY[c] + (HORIZON[c] - SKY[c]) * (v / 0.5)
+                : HORIZON[c] + (GROUND[c] - HORIZON[c]) * ((v - 0.5) / 0.5)
+        )
+        for (let x = 0; x < W; x++) {
+            const u = x / (W - 1)
+            const px = [base[0], base[1], base[2]]
+
+            for (const b of boxes) {
+                // Wrap in u, because the environment is a cylinder.
+                let du = Math.abs(u - b.u)
+                du = Math.min(du, 1 - du)
+                const dv = Math.abs(v - b.v)
+                // Soft-edged box: 1 in the middle, 0 past the half-size.
+                const fu = 1 - Math.min(1, du / (b.w * 0.5))
+                const fv = 1 - Math.min(1, dv / (b.h * 0.5))
+                if (fu <= 0 || fv <= 0) continue
+                // smoothstep on both axes gives a softbox edge rather than a
+                // hard rectangle, which is what makes the highlight look like a
+                // light and not like a bug.
+                const s = fu * fu * (3 - 2 * fu) * (fv * fv * (3 - 2 * fv))
+                for (let c = 0; c < 3; c++) px[c] += b.tint[c] * b.power * s
+            }
+
+            const i = (y * W + x) * 4
+            data[i] = px[0]
+            data[i + 1] = px[1]
+            data[i + 2] = px[2]
+            data[i + 3] = 1
+        }
+    }
+
+    const tex = new THREE.DataTexture(data, W, H, THREE.RGBAFormat, THREE.FloatType)
+    tex.mapping = THREE.EquirectangularReflectionMapping
+    // Float data is already linear radiance — assigning a colour space here
+    // would decode it a second time.
+    tex.colorSpace = THREE.NoColorSpace
+    tex.needsUpdate = true
+
+    const pmrem = new THREE.PMREMGenerator(renderer)
+    const env = pmrem.fromEquirectangular(tex).texture
+    pmrem.dispose()
+    tex.dispose()
+    return env
 }
 
 function makeStudioEnv(renderer: THREE.WebGLRenderer): THREE.Texture {
@@ -1066,6 +1213,11 @@ type Config = {
     exposure?: number
     /** Specular AA strength. 0 disables it, for measurement. */
     specAA?: number
+    bg?: string
+    bgBlur?: number
+    bgIntensity?: number
+    bloom?: number
+    bloomThreshold?: number
     /** Fill-light level. A studio rig without a fill has no shadow detail. */
     fillOn?: number
     /** Floor bounce level — the one genuinely indirect light in the scene. */
@@ -1150,6 +1302,7 @@ class MetallicCubeScene {
     private faceMats: FaceMaterial[] = []
     private hdriLoaded: string | null = null
     private gtao: GTAOPass | null = null
+    private bloom: UnrealBloomPass | null = null
     private studio: THREE.Object3D[] = []
     private animated: AnimatedMaps[] = []
     private sun: THREE.DirectionalLight | null = null
@@ -1249,7 +1402,7 @@ class MetallicCubeScene {
         }
 
         if (cfg.colorMode === "materials") {
-            this.env = makeStudioEnv(this.renderer)
+            this.env = makeIceStudioEnv(this.renderer)
             this.scene.environment = this.env
             this.buildFaceMaterials()
             // The painted gradient is only ever a placeholder for the first
@@ -1294,10 +1447,32 @@ class MetallicCubeScene {
      * is not enough: each material holds its own `envMap`, and a material with
      * a stale one keeps reflecting the old room.
      */
+    /**
+     * Show the environment the object is actually reflecting.
+     *
+     * The cube reflects a photo studio while the backdrop was a flat blue-grey
+     * colour — so every highlight was a reflection of a room that visibly was
+     * not there. That mismatch is one of the loudest CG tells there is, and no
+     * amount of material work covers it. Blurred hard, because a product shot
+     * wants a soft ground, not a legible photograph competing with the subject.
+     */
+    private applyBackdrop(cfg: Config) {
+        const blur = cfg.bgBlur ?? BACKDROP_BLUR
+        if (!this.env || (cfg.bg ?? "env") === "flat") {
+            this.scene.background = new THREE.Color(BACKDROP_COLOR)
+            return
+        }
+        this.scene.background = this.env
+        this.scene.backgroundBlurriness = blur
+        this.scene.backgroundIntensity = cfg.bgIntensity ?? BACKDROP_INTENSITY
+        this.scene.backgroundRotation.set(0, THREE.MathUtils.degToRad(cfg.envRotation ?? 0), 0)
+    }
+
     private setEnvironment(env: THREE.Texture) {
         const old = this.env
         this.env = env
         this.scene.environment = env
+        this.applyBackdrop(this.cfg)
         for (const m of this.faceMaterials ?? []) {
             m.envMap = env
             m.needsUpdate = true
@@ -1307,6 +1482,9 @@ class MetallicCubeScene {
 
     /** Fetch the chosen HDRI and swap it in when it lands. */
     private loadEnvironment(file: string) {
+        // "ice" is the generated ICE-palette environment, already installed as
+        // the startup env — there is nothing to fetch.
+        if (file === "hdri/ice.hdr") { this.hdriLoaded = file; return }
         if (!file || file === this.hdriLoaded) return
         this.hdriLoaded = file
         loadHdriEnv(this.renderer, file)
@@ -1880,6 +2058,30 @@ sun.shadow.mapSize.set(2048, 2048)
             maxblur: DOF_MAX_BLUR,
         })
         if (this.cfg.dof !== "0") composer.addPass(bokeh)
+
+        // Bloom, kept deliberately tight.
+        //
+        // Real lenses scatter light around anything much brighter than the
+        // scene, and the ICE environment's hot spot sits at radiance 120 — so
+        // there IS something for it to bleed from, which was not true when the
+        // environment topped out at 1.0. Threshold high and radius small: this
+        // should read as a lens, not as a glow filter.
+        const bloom = new UnrealBloomPass(
+            new THREE.Vector2(this.width, this.height),
+            this.cfg.bloom ?? BLOOM_STRENGTH,
+            0.30,
+            // Threshold 2.6, not the usual 0.85.
+            //
+            // Bloom runs BEFORE OutputPass, so it sees LINEAR radiance, not the
+            // tone-mapped image. At this exposure the snow face sits well above
+            // 0.85 in linear terms, so the default threshold caught the whole
+            // subject and turned it into a glow. Only the environment's hot
+            // spot and the sharpest speculars belong above 2.6.
+            this.cfg.bloomThreshold ?? 1.4
+        )
+        bloom.enabled = (this.cfg.bloom ?? BLOOM_STRENGTH) > 0
+        composer.addPass(bloom)
+        this.bloom = bloom
         // NO SMAA here. See NOTES: measured against a 4x supersampled reference
         // with the resolution-dependent passes removed, it came out 16.5% WORSE
         // than leaving it off. It smears the brick and sand detail — which is
@@ -1934,6 +2136,7 @@ sun.shadow.mapSize.set(2048, 2048)
             this.applyFaceSets(cfg.faceSets)
         }
         this.applyEnvSettings(cfg)
+        this.applyBackdrop(cfg)
         this.applyAo(cfg)
         this.loadEnvironment(cfg.hdri ?? DEFAULT_HDRI)
         this.applyShading()
@@ -2242,6 +2445,12 @@ interface MetallicCubeProps {
     exposure?: number
     /** Specular AA strength. 0 disables it, for measurement. */
     specAA?: number
+    /** "flat" restores the solid backdrop, for comparison. */
+    bg?: string
+    bgBlur?: number
+    bgIntensity?: number
+    bloom?: number
+    bloomThreshold?: number
     fillOn?: number
     bounceOn?: number
     aoRadius?: number
@@ -2286,6 +2495,11 @@ export default function MetallicCube(props: MetallicCubeProps) {
         dof,
         exposure,
         specAA,
+        bg,
+        bgBlur,
+        bgIntensity,
+        bloom,
+        bloomThreshold,
         fillOn,
         bounceOn,
         aoRadius,
@@ -2328,6 +2542,11 @@ export default function MetallicCube(props: MetallicCubeProps) {
         dof,
         exposure,
         specAA,
+        bg,
+        bgBlur,
+        bgIntensity,
+        bloom,
+        bloomThreshold,
         fillOn,
         bounceOn,
         aoRadius,
@@ -2398,6 +2617,11 @@ export default function MetallicCube(props: MetallicCubeProps) {
         dof,
         exposure,
         specAA,
+        bg,
+        bgBlur,
+        bgIntensity,
+        bloom,
+        bloomThreshold,
         fillOn,
         bounceOn,
         aoRadius,

@@ -1,97 +1,21 @@
 [
   {
-    "id": "photo_studio_01",
-    "name": "Photo Studio 01",
-    "file": "hdri/photo_studio_01.hdr",
-    "kb": 1560,
-    "ev": 15,
-    "whitebalance": 5622,
-    "categories": [
-      "indoor",
-      "studio",
-      "urban",
-      "medium contrast",
-      "artificial light"
-    ],
-    "thumb": "https://cdn.polyhaven.com/asset_img/thumbs/photo_studio_01.png?width=256&height=256",
-    "link": "https://polyhaven.com/a/photo_studio_01",
-    "author": "Sergej Majboroda"
-  },
-  {
-    "id": "studio_small_03",
-    "name": "Studio Small 03",
-    "file": "hdri/studio_small_03.hdr",
-    "kb": 1647,
+    "id": "dikhololo_night",
+    "name": "Dikhololo Night",
+    "file": "hdri/dikhololo_night.hdr",
+    "kb": 1704,
     "ev": 12,
-    "whitebalance": null,
-    "categories": [
-      "indoor",
-      "urban",
-      "studio",
-      "high contrast",
-      "artificial light"
-    ],
-    "thumb": "https://cdn.polyhaven.com/asset_img/thumbs/studio_small_03.png?width=256&height=256",
-    "link": "https://polyhaven.com/a/studio_small_03",
-    "author": "Greg Zaal"
-  },
-  {
-    "id": "brown_photostudio_02",
-    "name": "Brown Photostudio 02",
-    "file": "hdri/brown_photostudio_02.hdr",
-    "kb": 1610,
-    "ev": 15,
-    "whitebalance": 5800,
-    "categories": [
-      "urban",
-      "studio",
-      "indoor",
-      "artificial light",
-      "natural light",
-      "medium contrast"
-    ],
-    "thumb": "https://cdn.polyhaven.com/asset_img/thumbs/brown_photostudio_02.png?width=256&height=256",
-    "link": "https://polyhaven.com/a/brown_photostudio_02",
-    "author": "Sergej Majboroda"
-  },
-  {
-    "id": "peppermint_powerplant",
-    "name": "Peppermint Powerplant",
-    "file": "hdri/peppermint_powerplant.hdr",
-    "kb": 1732,
-    "ev": 12,
-    "whitebalance": null,
-    "categories": [
-      "indoor",
-      "urban",
-      "morning-afternoon",
-      "medium contrast",
-      "natural light"
-    ],
-    "thumb": "https://cdn.polyhaven.com/asset_img/thumbs/peppermint_powerplant.png?width=256&height=256",
-    "link": "https://polyhaven.com/a/peppermint_powerplant",
-    "author": "Andreas Mischok"
-  },
-  {
-    "id": "kloofendal_43d_clear",
-    "name": "Kloofendal 43d Clear",
-    "file": "hdri/kloofendal_43d_clear.hdr",
-    "kb": 1486,
-    "ev": 22,
-    "whitebalance": 5313,
+    "whitebalance": 3776,
     "categories": [
       "outdoor",
-      "natural light",
       "nature",
-      "partly cloudy",
+      "night",
       "clear",
-      "skies",
-      "high contrast",
-      "midday",
-      "collection: verdant_trail"
+      "low contrast",
+      "natural light"
     ],
-    "thumb": "https://cdn.polyhaven.com/asset_img/thumbs/kloofendal_43d_clear.png?width=256&height=256",
-    "link": "https://polyhaven.com/a/kloofendal_43d_clear",
+    "thumb": "https://cdn.polyhaven.com/asset_img/thumbs/dikhololo_night.png?width=256&height=256",
+    "link": "https://polyhaven.com/a/dikhololo_night",
     "author": "Greg Zaal"
   },
   {
@@ -116,41 +40,21 @@
     "author": "Greg Zaal"
   },
   {
-    "id": "dikhololo_night",
-    "name": "Dikhololo Night",
-    "file": "hdri/dikhololo_night.hdr",
-    "kb": 1704,
+    "id": "studio_small_03",
+    "name": "Studio Small 03",
+    "file": "hdri/studio_small_03.hdr",
+    "kb": 1647,
     "ev": 12,
-    "whitebalance": 3776,
-    "categories": [
-      "outdoor",
-      "nature",
-      "night",
-      "clear",
-      "low contrast",
-      "natural light"
-    ],
-    "thumb": "https://cdn.polyhaven.com/asset_img/thumbs/dikhololo_night.png?width=256&height=256",
-    "link": "https://polyhaven.com/a/dikhololo_night",
-    "author": "Greg Zaal"
-  },
-  {
-    "id": "studio_country_hall",
-    "name": "Studio Country Hall",
-    "file": "hdri/studio_country_hall.hdr",
-    "kb": 1645,
-    "ev": 15,
-    "whitebalance": 5000,
+    "whitebalance": null,
     "categories": [
       "indoor",
-      "medium contrast",
       "urban",
       "studio",
-      "morning-afternoon",
-      "natural light"
+      "high contrast",
+      "artificial light"
     ],
-    "thumb": "https://cdn.polyhaven.com/asset_img/thumbs/studio_country_hall.png?width=256&height=256",
-    "link": "https://polyhaven.com/a/studio_country_hall",
-    "author": "Sergej Majboroda"
+    "thumb": "https://cdn.polyhaven.com/asset_img/thumbs/studio_small_03.png?width=256&height=256",
+    "link": "https://polyhaven.com/a/studio_small_03",
+    "author": "Greg Zaal"
   }
 ]
