@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Snow010A",
+  "src": "acg",
+  "id": "Snow010A",
+  "name": "Snow 010 A",
+  "category": "Snow",
+  "mm": null,
+  "link": "https://ambientcg.com/a/Snow010A",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Snow010A/color.webp",
+    "roughness": "textures/acg-Snow010A/roughness.webp",
+    "normal": "textures/acg-Snow010A/normal.webp",
+    "ao": "textures/acg-Snow010A/ao.webp",
+    "height": "textures/acg-Snow010A/height.webp",
+    "metalness": "textures/acg-Snow010A/metalness.webp"
+  },
+  "bytes": 609270,
+  "syntheticMetalness": true
+}

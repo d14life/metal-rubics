@@ -1,0 +1,21 @@
+{
+  "slug": "acg-Ice003",
+  "src": "acg",
+  "id": "Ice003",
+  "name": "Ice 003",
+  "category": "Ice",
+  "mm": null,
+  "link": "https://ambientcg.com/a/Ice003",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Ice003/color.webp",
+    "roughness": "textures/acg-Ice003/roughness.webp",
+    "normal": "textures/acg-Ice003/normal.webp",
+    "height": "textures/acg-Ice003/height.webp",
+    "metalness": "textures/acg-Ice003/metalness.webp",
+    "ao": "textures/acg-Ice003/ao.webp"
+  },
+  "bytes": 357954,
+  "syntheticMetalness": true,
+  "derivedAO": true
+}

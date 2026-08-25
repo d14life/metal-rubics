@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Bricks097",
+  "src": "acg",
+  "id": "Bricks097",
+  "name": "Bricks 097",
+  "category": "Bricks",
+  "mm": null,
+  "link": "https://ambientcg.com/a/Bricks097",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Bricks097/color.webp",
+    "roughness": "textures/acg-Bricks097/roughness.webp",
+    "normal": "textures/acg-Bricks097/normal.webp",
+    "ao": "textures/acg-Bricks097/ao.webp",
+    "height": "textures/acg-Bricks097/height.webp",
+    "metalness": "textures/acg-Bricks097/metalness.webp"
+  },
+  "bytes": 622328,
+  "syntheticMetalness": true
+}

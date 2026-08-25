@@ -1,0 +1,21 @@
+{
+  "slug": "acg-Lava004",
+  "src": "acg",
+  "id": "Lava004",
+  "name": "Lava 004",
+  "category": "Lava",
+  "mm": null,
+  "link": "https://ambientcg.com/a/Lava004",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Lava004/color.webp",
+    "roughness": "textures/acg-Lava004/roughness.webp",
+    "normal": "textures/acg-Lava004/normal.webp",
+    "height": "textures/acg-Lava004/height.webp",
+    "metalness": "textures/acg-Lava004/metalness.webp",
+    "ao": "textures/acg-Lava004/ao.webp"
+  },
+  "bytes": 647202,
+  "syntheticMetalness": true,
+  "derivedAO": true
+}

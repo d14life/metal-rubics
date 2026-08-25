@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Grass001",
+  "src": "acg",
+  "id": "Grass001",
+  "name": "Grass 001",
+  "category": "Grass",
+  "mm": 140,
+  "link": "https://ambientcg.com/a/Grass001",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Grass001/color.webp",
+    "roughness": "textures/acg-Grass001/roughness.webp",
+    "normal": "textures/acg-Grass001/normal.webp",
+    "ao": "textures/acg-Grass001/ao.webp",
+    "height": "textures/acg-Grass001/height.webp",
+    "metalness": "textures/acg-Grass001/metalness.webp"
+  },
+  "bytes": 2185482,
+  "syntheticMetalness": true
+}

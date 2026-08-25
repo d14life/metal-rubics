@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Ground054",
+  "src": "acg",
+  "id": "Ground054",
+  "name": "Ground 054",
+  "category": "Ground",
+  "mm": 350,
+  "link": "https://ambientcg.com/a/Ground054",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Ground054/color.webp",
+    "roughness": "textures/acg-Ground054/roughness.webp",
+    "normal": "textures/acg-Ground054/normal.webp",
+    "ao": "textures/acg-Ground054/ao.webp",
+    "height": "textures/acg-Ground054/height.webp",
+    "metalness": "textures/acg-Ground054/metalness.webp"
+  },
+  "bytes": 1060914,
+  "syntheticMetalness": true
+}

@@ -1,0 +1,148 @@
+:root {
+  --bg: #101d27;
+  --ink: #f2f7f5;
+  --dim: #8fa6b4;
+  --ice-1: #dff6ff;
+  --ice-2: #7fd8ff;
+  --ice-3: #5c82c9;
+  --line: rgba(143, 166, 180, 0.22);
+  --sans: "Segoe UI", system-ui, -apple-system, Arial, sans-serif;
+  --mono: "JetBrains Mono", "Cascadia Mono", Consolas, ui-monospace, monospace;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+
+/* The canvas is full-bleed and owns the background, so there is no seam
+   between a tone-mapped render and a CSS colour. Copy sits over it. */
+.door { position: relative; height: 100%; min-height: 620px; overflow: hidden; }
+.stage { position: absolute; inset: 0; z-index: 0; }
+.stage > div { width: 100%; height: 100%; }
+
+header, footer { position: absolute; left: 0; right: 0; z-index: 2; }
+header { top: 0; display: flex; align-items: center; justify-content: space-between; padding: 24px 30px; }
+footer { bottom: 0; padding: 0 24px 40px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+
+.wordmark { font-weight: 900; text-transform: uppercase; letter-spacing: -0.01em; font-size: 15px; }
+.wordmark span { color: var(--ice-3); }
+.lang { display: flex; gap: 2px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.16em; }
+.lang button { background: none; border: 0; padding: 5px 8px; color: var(--dim); cursor: pointer; font: inherit; letter-spacing: inherit; border-radius: 2px; }
+.lang button[aria-pressed="true"] { color: #0b1720; background: var(--ice-2); }
+.lang button:focus-visible { outline: 1px solid var(--ice-2); outline-offset: 2px; }
+
+.line { margin: 0; font-weight: 900; text-transform: uppercase; letter-spacing: -0.018em; line-height: 0.98;
+  font-size: clamp(20px, 3.2vw, 36px); color: var(--ice-1); max-width: 22ch; text-wrap: balance;
+  text-shadow: 0 2px 26px rgba(7, 15, 22, 0.75); }
+.line b { color: var(--ice-3); font-weight: 900; }
+.sub { margin: 0; font-family: var(--mono); font-size: 9.5px; letter-spacing: 0.22em; text-transform: uppercase; color: var(--dim); }
+.enter { margin-top: 12px; font-family: var(--mono); font-size: 10.5px; letter-spacing: 0.3em; text-transform: uppercase;
+  color: var(--ink); background: rgba(11, 23, 32, 0.35); border: 1px solid var(--line); padding: 12px 24px 12px 30px;
+  border-radius: 2px; cursor: pointer; backdrop-filter: blur(3px);
+  transition: border-color 0.3s, color 0.3s, background 0.3s; }
+.enter:hover { border-color: var(--ice-2); color: var(--ice-2); background: rgba(127, 216, 255, 0.1); }
+.enter:focus-visible { outline: 2px solid var(--ice-2); outline-offset: 3px; }
+
+/* --- photographic finish -------------------------------------------------
+   Both sit above the canvas and below the copy. Neither goes through the
+   renderer, so the AgX grade is still applied exactly once. */
+.vignette {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(115% 85% at 50% 42%,
+    rgba(0,0,0,0) 42%, rgba(4,10,15,0.34) 78%, rgba(3,8,12,0.62) 100%);
+}
+.grain {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  opacity: 0.055; mix-blend-mode: overlay;
+  /* 4px cell at 2x DPR reads as film grain rather than as noise */
+  background-image: url("data:image/svg+xml;utf8,\
+<svg xmlns='http://www.w3.org/2000/svg' width='140' height='140'>\
+<filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/>\
+<feColorMatrix type='saturate' values='0'/></filter>\
+<rect width='140' height='140' filter='url(%23n)'/></svg>");
+  background-size: 140px 140px;
+}
+@media (prefers-reduced-motion: reduce) { .grain { display: none; } }
+
+/* --- material picker ------------------------------------------------------
+   Dev tooling, not the site. It reuses the ICE palette so a material judged
+   here is judged against the ground it will actually sit on, but it is a
+   panel over the stage — the cube stays live and visible behind it. */
+
+.pk-open { background: none; border: 1px solid var(--line); padding: 4px 9px; margin-left: 10px;
+  color: var(--ice-2); cursor: pointer; font: inherit; letter-spacing: inherit; border-radius: 2px; }
+.pk-open:hover { border-color: var(--ice-2); }
+
+/* The cube slides left so the picker never covers the thing being judged. */
+.door[data-picking] .stage { right: 46%; transition: right 0.35s cubic-bezier(0.4, 0, 0.2, 1); }
+.door[data-picking] footer { opacity: 0; pointer-events: none; }
+
+.picker {
+  position: absolute; top: 0; right: 0; bottom: 0; width: 46%; min-width: 560px; z-index: 5;
+  display: grid; grid-template-rows: auto auto 1fr auto;
+  background: rgba(7, 15, 22, 0.94); backdrop-filter: blur(14px);
+  border-left: 1px solid var(--line); font-family: var(--mono); font-size: 11px; color: var(--dim);
+}
+.picker button { font: inherit; cursor: pointer; border-radius: 2px; }
+.picker button:focus-visible { outline: 2px solid var(--ice-2); outline-offset: 2px; }
+
+.pk-bar { display: flex; align-items: center; gap: 10px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.pk-bar strong { color: var(--ice-1); letter-spacing: 0.18em; font-size: 10px; }
+.pk-search { flex: 1; min-width: 0; background: rgba(11, 23, 32, 0.8); border: 1px solid var(--line);
+  color: var(--ink); padding: 7px 10px; font: inherit; border-radius: 2px; }
+.pk-search:focus-visible { outline: 1px solid var(--ice-2); outline-offset: 0; border-color: var(--ice-2); }
+.pk-srcs { display: flex; gap: 2px; }
+.pk-srcs button, .pk-cats button { background: none; border: 1px solid var(--line); color: var(--dim); padding: 5px 8px; }
+.pk-srcs button[aria-pressed="true"], .pk-cats button[aria-pressed="true"] { color: #071016; background: var(--ice-2); border-color: var(--ice-2); }
+.pk-save { background: var(--ice-3); border: 0; color: var(--ink); padding: 6px 12px; letter-spacing: 0.1em; }
+.pk-close { background: none; border: 0; color: var(--dim); font-size: 14px; padding: 4px 6px; }
+
+/* The six faces, always visible: the picker is about a set of six that work
+   together, not about one material in isolation. */
+.pk-faces { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; padding: 10px 14px;
+  border-bottom: 1px solid var(--line); }
+.pk-face { background: none; border: 1px solid var(--line); padding: 5px; display: grid; gap: 3px; justify-items: center; color: var(--dim); }
+.pk-face img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 2px; background: #0b1720; }
+.pk-face[aria-pressed="true"] { border-color: var(--ice-2); background: rgba(127, 216, 255, 0.08); }
+.pk-face-n { font-size: 9px; letter-spacing: 0.1em; color: var(--ice-1); }
+.pk-face-p { font-size: 8.5px; opacity: 0.7; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.pk-body { display: grid; grid-template-columns: 1fr 226px; min-height: 0; }
+.pk-grid { overflow-y: auto; padding: 12px 14px; min-height: 0; }
+.pk-cats { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 10px; }
+.pk-cats button { font-size: 9.5px; padding: 3px 6px; }
+.pk-cats i { opacity: 0.5; font-style: normal; }
+.pk-count { margin: 0 0 8px; font-size: 9.5px; letter-spacing: 0.1em; opacity: 0.7; }
+
+.pk-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+.pk-tile { background: none; border: 1px solid transparent; padding: 0; display: grid; gap: 2px; color: var(--dim); text-align: left; }
+.pk-tile img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 3px; border: 1px solid var(--line); background: #0b1720; }
+.pk-tile:hover img { border-color: var(--ice-2); }
+.pk-tile[aria-pressed="true"] img { border-color: var(--ice-2); box-shadow: 0 0 0 2px rgba(127, 216, 255, 0.35); }
+.pk-tile[data-busy] img { opacity: 0.35; }
+.pk-tile-n { font-size: 9.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-tile-m { font-size: 8.5px; opacity: 0.55; }
+
+.pk-knobs { border-left: 1px solid var(--line); padding: 12px 14px; overflow-y: auto; min-height: 0; }
+.pk-knobs h3 { margin: 0; font-size: 10px; letter-spacing: 0.18em; color: var(--ice-1); }
+.pk-slug { margin: 2px 0 12px; font-size: 9px; opacity: 0.6; overflow-wrap: anywhere; }
+.pk-knob { display: grid; gap: 2px; margin-bottom: 11px; }
+.pk-knob > span { display: flex; justify-content: space-between; font-size: 9.5px; letter-spacing: 0.06em; }
+.pk-knob b { color: var(--ice-2); font-variant-numeric: tabular-nums; }
+.pk-knob i { font-style: normal; font-size: 8.5px; opacity: 0.45; line-height: 1.3; }
+.pk-knob input[type="range"] { width: 100%; accent-color: var(--ice-2); height: 14px; }
+.pk-flow div { display: flex; gap: 3px; }
+.pk-flow button { flex: 1; background: none; border: 1px solid var(--line); color: var(--dim); padding: 4px; font-size: 9px; }
+.pk-flow button[aria-pressed="true"] { color: #071016; background: var(--ice-2); border-color: var(--ice-2); }
+
+.pk-note { margin: 0; padding: 9px 14px; border-top: 1px solid var(--line); font-size: 9.5px;
+  color: var(--ice-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pk-ref { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 3px; margin-top: 8px;
+  border: 1px solid var(--line); background: #0b1720; }
+.pk-ref-cap { margin: 3px 0 12px; font-size: 8.5px; opacity: 0.45; }
+.pk-slug { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
+.pk-reset { background: none; border: 1px solid var(--line); color: var(--dim); padding: 2px 6px; font-size: 8.5px; flex: none; }
+.pk-reset:hover { border-color: var(--ice-2); color: var(--ice-2); }
+.pk-nograd { display: block; width: 100%; aspect-ratio: 1; border-radius: 3px; border: 1px solid var(--line);
+  background: linear-gradient(#d3ecf8, #5f8296 40%, #22323e 50%, #070f15); }
+.pk-tile[aria-pressed="true"] .pk-nograd { border-color: var(--ice-2); box-shadow: 0 0 0 2px rgba(127, 216, 255, 0.35); }
+.pk-why { margin: 14px 0 0; font-size: 9px; line-height: 1.55; opacity: 0.5; border-top: 1px solid var(--line); padding-top: 10px; }

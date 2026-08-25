@@ -1,0 +1,330 @@
+# Metal Rubics hero — what was tried and what it cost
+
+Per the quality brief: *record the dead ends, because half the numbers in a brief
+are dead ends someone else would otherwise repeat.* Everything below was found by
+rendering a screenshot and looking at it, not by reasoning about the code.
+
+## Measured, shipping numbers
+
+| what | value |
+|---|---|
+| scale | cube spans 2 scene units, real 3×3 is 57 mm → **1 unit = 28.5 mm** |
+| camera | **741 mm at 127 mm equivalent**, vfov 10.81°, elevation 11° |
+| near/far face ratio | **1.080** (was 1.353) |
+| view transform | AgX, applied once, **EV −0.72** |
+| lights | env probe (PMREM, envMapIntensity 0.52) + 1 directional key @5.4 w/ shadow + rim 3×3 @11 + **grazing** kicker 1.2×0.8 @84 |
+| shadow | 4096 map, bias −0.0004, normalBias 0.02, radius 9, frustum from sun elevation |
+| texture payload | **1.4 MB shipped** (512 WebP, 5 maps each) from **26 MB** of source |
+| relief | real `displacementMap` at 0.018 units ≈ **0.5 mm**, 6 box segments |
+| greyscale check | mean 50.1, stdev 39.4, range 1–246 — subject separates by value |
+
+## The six materials, and why these six
+
+Chosen to separate on both axes the eye actually uses — hue *and* value. Mean
+luma of the raw packs was 201 / 140 / 110 / 89 / 86 / 83: three of them bunched,
+which is why an earlier set read as "two green ones" and failed a greyscale
+check. The `lift` multiplier spreads them to roughly 165 / 140 / 118 / 100 / 85 / 70.
+
+| face | pack | reads as | luma after lift |
+|---|---|---|---|
+| +y | Snow006 | white | ~165 |
+| +z | Ground054 | tan sand | ~140 |
+| +x | Grass001 | green | ~118 |
+| -x | Lava004 | red lava crust | ~100 |
+| -z | Bricks097 | brown brick | ~85 |
+| -y | Ice003 | teal, wet | ~70 |
+
+## Picking materials
+
+Nothing goes on the cube that has not been looked at first. `node tools/catalog.mjs`
+builds a browsable index of **2,854 CC0 materials — 846 from Poly Haven, 2,008
+from ambientCG** — carrying each library's own rendered preview. Press **M** on
+the page (or `?pick=1`) to open the picker: search, filter by source or
+category, click a material, and the dev server bakes it on demand and applies
+it to the selected face live. **save six** writes the choice to
+`src/faceSets.json`, which is what the renderer reads at startup.
+
+2,820 of the 2,854 are offered. The other 34 ship no roughness or no
+displacement map, which makes a broken material rather than a stylistic choice.
+
+## Lighting: the gap against the libraries' own previews
+
+Poly Haven and ambientCG both path-trace their preview spheres in Cycles under a
+32-bit float HDRI. This scene was lit by a gradient painted onto a 2D canvas —
+8-bit sRGB, where the brightest possible pixel is 1.0. **A specular highlight is
+the reflection of something brighter than the surface**, so with nothing above
+white in the environment it cannot exist, and no roughness, clearcoat or
+envMapIntensity value invents one.
+
+Measured, environment only, every analytic light off:
+
+| environment | mean luma | stdev |
+|---|---|---|
+| painted 8-bit gradient | 16.9 | 30.4 |
+| `photo_studio_01` HDRI | **46.1** | **50.9** |
+
+2.7x the light and far more modelling, from the same geometry. The gradient was
+contributing almost nothing and the analytic lights had been tuned to
+compensate, so they came down with it: sun 5.4 -> 2.1, rim 11 -> 5, kicker
+84 -> 46, and every material's `envInt` 0.52 -> 1.0. The scene is now
+environment-led with lights as accents, which is the arrangement every offline
+renderer uses.
+
+`node tools/hdri.mjs` fetches the curated eight (~1.6 MB each at 1k); the page
+loads only the one selected. The picker's **light** tab switches them live and
+keeps the painted gradient as an option, purely so the A/B stays visible.
+
+## Draw calls
+
+| | before | after |
+|---|---|---|
+| draw calls / frame | 1104 | **492** |
+| triangles | 825,570 | 825,570 |
+
+`groupGeometryByFace` was calling `addGroup` for all seven buckets on every
+cubelet. An empty group is still a draw call, and most cubelets have several: a
+corner shows 3 of the 6 worlds, an edge 2, a face-centre 1. 182 groups existed
+where 80 do. Skipping empties is free and changes nothing on screen.
+
+## The studio rig
+
+| role | light | why it exists |
+|---|---|---|
+| key | directional 2.1, warm | the only light that can cast a shadow — area lights cannot |
+| fill | RectArea 3.2, 7x7, cool | opens the shadow side; a bounce card, not a second lamp |
+| rim | RectArea 5, 3x3 | separates the silhouette from the backdrop |
+| kicker | RectArea 46, 1.2x0.8, grazing | a hard line along the chamfers; rakes across relief |
+| bounce | Hemisphere 0.9, ground = FLOOR_COLOR | indirect: the floor throwing light back up |
+
+**The rig had no FILL for most of this project.** Key, rim and kicker all shape;
+none of them opens the shadow side, so every surface facing away from the key
+fell to whatever the probe alone gave it and simply read dark.
+
+Exposure went **EV -0.72 -> +0.5**. The -0.72 was set when a painted gradient was
+the light source and the analytic lights did all the work; against a real HDRI
+it reads as underexposed. Swept: mean luma 51 -> 80 with snow still holding
+detail at the top end.
+
+**On global illumination:** for a CONVEX object, face-to-face bounce is
+essentially zero — the faces cannot see each other. The only GI worth having
+here is cube<->floor, which is what the hemisphere bounce approximates. A
+screen-space or ray-traced GI pass would buy almost nothing on this shape.
+
+## Cost
+
+| | before | after |
+|---|---|---|
+| triangles / frame | 825,570 | **101,098** |
+| draw calls / frame | 492 | **326** |
+| parallax steps / pixel | 32 | 16 |
+| shadow map | 4096² | 2048² |
+| MSAA samples | 8 | 4 |
+| pixel ratio cap | 2.0 | 1.75 |
+
+Tessellation went 10 -> 4 segments: displacement is off, so segments only smooth
+the chamfer, and 10 vs 4 measured a **0.022 mean pixel difference** — invisible,
+for 674,000 fewer triangles. GTAO is now off by default; it contributed a real
+but slight **0.53 mean difference** against a third of all draw calls plus two
+extra scene renders. `?ao=1` brings it back.
+
+**Performance is NOT measured.** `tools/perf.mjs` exists and does not work: under
+SwiftShader every configuration reports ~5.5 ms/frame whether GTAO, parallax,
+depth of field and 88% of the triangles are on or off, so the loop is not
+GPU-bound and the harness cannot see rendering cost at all. The cuts above were
+made by construction and on a user report of lag, not from a number.
+
+## Anti-aliasing
+
+Measured as RMSE against a 4x render downsampled to the target size, with the
+resolution-dependent passes removed:
+
+| | RMSE vs 4x reference |
+|---|---|
+| MSAA 4 | 3.746 |
+| MSAA 4 + SMAA | 4.364 |
+| **MSAA 8, no SMAA** | **3.640** |
+
+**SMAA made it 16.5% WORSE** and was removed. It smears the brick and sand
+detail — most of what these faces are — without recovering enough edge to pay
+for it. MSAA works on coverage rather than on the finished image, so it cannot
+smear. (MSAA is back at 4 for cost; 8 is a 2.8% gain not worth the bandwidth.)
+
+## Dead ends
+
+**Tried `material.color` as a brightness lever (`lift`). Failed, and it was the
+worst material bug in the scene.** Scaling the base colour is a MULTIPLY: it can
+only pull a channel down or push all three into the tone curve's shoulder, and
+both roads end in a washed-out, desaturated version of a pack that looked
+correct on its own library preview sphere. Side by side with the ambientCG
+render — `node tools/compare-packs.mjs` — grass at `lift 1.42` had gone sage,
+lava had gone salmon. The one face that read well was brick, which had the
+smallest lift and none of the extra effects. **Fixed by grading the albedo in
+the shader instead:** saturation about luma first, then contrast, then exposure,
+so brightening can no longer cost hue. `gain`/`sat`/`contrast` are live
+uniforms, which is what lets the picker's sliders run without a texture reload.
+
+**Tried transmission for the water face. Failed on a dark stage:** what shows
+through a transmissive material is the backdrop, and this backdrop is nearly
+black, so "water" rendered as a black face. It survives as a control rather
+than a default.
+
+**Tried scoring search hits by popularity alone. Failed:** searching *water*
+returned Rubber Tiles first, because that pack is tagged `waterproof` and is
+heavily downloaded. Hits are now ranked by WHERE the word matches — name beats
+category beats tag by more than any popularity gap can close — and popularity
+only breaks ties.
+
+**Tried `new RegExp(`${w}`)` in a template literal. Failed silently:** inside
+a template literal `` is U+0008, the backspace character, not a word
+boundary, so every boundary test matched nothing and quietly fell through to
+substring scoring. It needs `\b`.
+
+**Tried `PERSPECTIVE = 0.15` (camera at 6.67 units). Failed:** near/far face ratio
+1.353, a 35% keystone across 57 mm. It is in the projection, so no shading or
+grade could undo it. This was the single biggest CG tell and fixing it improved
+the read more than any material work.
+
+**Tried a matcap with mirror and glass faces. Failed:** a matcap is a lit sphere
+baked into an image and reflects nothing, so a mirror had nothing to mirror and
+transmission had nothing to refract. Both came out as grey plastic. Fixed by
+building a real PMREM environment first, then adding materials.
+
+**Tried `RectAreaLight` without `RectAreaLightUniformsLib.init()`. Failed:** every
+area light renders pure black, with no error and no warning.
+
+**Tried texture `repeat = 1`. Failed:** these packs are shot for roughly a square
+metre and a cubelet face is 19 mm, so the grain fell below one pixel and every
+surface read as flat colour. repeat 2–3 for the machined set, ~1 for the natural
+set.
+
+**Tried a complete texture tile per cubelet. Failed:** nine identical patches of
+grass on one side, and it reads as nine coasters glued together rather than as
+one object. Jittering each cubelet's UVs fixed the repetition but not the
+coasters.
+
+**The right answer was UVs across the WHOLE face:** one continuous image spanning
+all nine cubelets, which the gaps happen to cut through. Because UVs are baked
+per mesh the artwork travels with the piece, so a layer turn tears the image
+apart and puts it back — exactly what a real cube's stickers do. `repeat` now
+means tiles across the whole face, not per cubelet.
+
+**Tried leaving the inner faces textured. Failed:** every cubelet carries all six
+materials, so with a 3% gap you look into each seam and see a slice of whichever
+world is on the far side — warm lines down every gap. Fixed with a 7th material
+at index 6: the cube's own dark body, routed to any face that did not start on
+the outside. `userData.outer` was already being tracked for exactly this and
+materials mode was ignoring it.
+
+**Tried `EffectComposer` on a transparent canvas. Failed:** the composer clears
+opaque and pasted a black rectangle over the page. `renderPass.clearAlpha = 0`
+plus an RGBA target was not enough on its own. Resolved by making the canvas
+full-bleed and giving the scene its own background — which removed the seam
+between a tone-mapped render and a CSS colour entirely, so it was the better
+answer anyway.
+
+**Tried a lit `MeshStandardMaterial` floor plane. Failed:** it lifted to grey and
+showed its own far edge as a hard horizon band across the frame.
+
+**Then tried `ShadowMaterial` (shadow only). Also failed:** on a near-black
+background a shadow catcher has nothing to darken, so the shadow was invisible.
+**A shadow can only be seen against something lit.** Fixed with a small lit floor
+carrying a radial alpha falloff — a pool of light for the shadow to land in that
+fades out before it can show an edge.
+
+**Tried camera elevation 0°. Failed:** the floor is exactly edge-on, so the cast
+shadow is a one-pixel line and all of the shadow work above is invisible. 11°.
+
+**Tried `roughness 0.02` for a mirror face. Failed:** below the ~0.054 floor a
+64-face PMREM probe can represent, so the highlight simply did not exist. Above
+that floor, or the highlight has to come from an analytic light.
+
+**Tried `roughness` near 1.0 on top of a roughness MAP. Failed:** in three.js the
+scalar multiplies the map, so ~1.0 over maps that are already mid-to-high leaves
+no specular anywhere, and a surface with no specular variation reads as flat
+print however good the albedo is. This was the single biggest cause of "textures
+look weak".
+
+**Then tried dropping it to ~0.6 for everything. Also failed:** grass and moss
+came out looking like painted rubber. Organics have to stay matte (~0.85) and get
+their life from relief and grazing light instead; only sand, rock and ice want
+the lower number.
+
+**Tried normal maps with no displacement. Failed:** a baked normal map has no
+geometry to shade itself and no silhouette at all, so every cubelet stayed a
+perfectly sharp block with a picture on it. `ROUND_SEGMENTS` 3 → 6 plus a real
+`displacementMap` at ~0.5 mm broke the silhouette.
+
+**Tried a head-on kicker. Failed:** light along the view direction flattens the
+very relief it is lighting. Dropped it low and side-on so it rakes across the
+surface and throws a micro-shadow behind every grain.
+
+**Tried two green packs (Grass001 + Moss002). Failed:** they read as the same
+material at a glance, and in greyscale they were indistinguishable. Replaced with
+a set spread across six hues and six values, chosen from measured mean luma
+rather than by eye.
+
+**Tried a faint emissive on the lava face. Failed:** with a 3% gap you look into
+each seam and catch the neighbouring cubelet's -x face — which is the lava one.
+So the single emissive material lit up every seam on all six sides and read as a
+bug rather than as lava. Removed; the albedo is strong enough on its own.
+
+**Tried Lava004 at repeat 1.0. Failed:** a 19 mm crop of a 1 m lava pack reads as
+orange fabric, not crust. 1.6 shows enough of the structure to read as lava.
+
+**Tried leaving `metalness` at the marketplace default on natural surfaces.
+Failed:** sand, rock, grass, snow and ice are dielectrics. Getting the material
+class wrong is a bigger realism problem than any missing map.
+
+**Tried deriving AO from displacement for every pack. Superseded:** five of the
+six natural packs ship a real `AmbientOcclusion` map. The derivation is kept, but
+only runs for packs that ship none (Ice003). Without any AO map three.js does not
+gate specular occlusion at all and every recess mirrors the whole environment.
+
+## Known gaps — not fixed
+
+- **Ice003 AO is derived, not measured.** It is a height-vs-blurred-height proxy.
+- **No reflection of the cube in the floor.** Costs nothing on a matte floor;
+  would read as fake on anything wet.
+- **No bloom.** The lava face has no glow around its brightest crust.
+- **Textures are 512.** Fine at the shipping crop, soft under a 1:1 chamfer crop.
+- **492 draw calls** is still ~5x the 100-call guideline. Cutting further means
+  one material with a face atlas rather than seven material groups per cubelet.
+- **No reflection of the cube in the floor** — fine on a matte floor, would read
+  as fake on anything wet.
+- **Faint warm lines remain in some seams.** That is the lava face's albedo seen
+  through the gap. Physically right, and subtle now, but it is there.
+- **`DEFAULTS.colorMode` fails `tsc -b`** (`string` vs the literal union). This is
+  in the component as supplied and was deliberately left alone.
+
+## The harness
+
+```bash
+node tools/shoot.mjs              # all scenarios
+node tools/shoot.mjs hero grey    # named
+```
+
+Scenarios: `hero`, `grey` (value separation), `chamfer` (1:1 crop), `pick`,
+`envonly`, `nokick`, `wide` (the old 6.7-unit camera), `long`, `still`
+(no scrambling), `frozen`, and `face0`–`face5` — one per side, held still, which
+is what the contact sheet is built from. It gates on
+`window.__settled`, a real frame counter plus the rest-and-rise timer — never a
+fixed sleep, which lies. `shots/report.json` carries the measured stats and any
+console errors per scenario.
+
+```bash
+node tools/bake-textures.mjs      # re-derive the shipped 512 WebP set
+```
+
+Baked packs land in `public/textures/<src>-<id>/` with a `pack.json` beside
+them, namespaced so the two libraries cannot collide. The picker bakes on
+demand, so the CLI baker is only needed to re-derive a set from scratch.
+
+```bash
+node tools/catalog.mjs          # rebuild the 2,854-material index
+node tools/compare-packs.mjs    # pack preview vs. our render, side by side
+node tools/pick-test.mjs water 3   # drive the picker headless, end to end
+```
+
+Query params for inspecting the build by hand:
+`?freeze=1` hold still · `?face=0..5` one side head-on · `?scramble=0` no turns ·
+`?dist=6.7` the old wide lens · `?key=0&rim=0&kick=0` kill lights individually.

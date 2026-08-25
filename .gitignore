@@ -1,0 +1,10 @@
+node_modules/
+dist/
+artifact/
+tsconfig.tsbuildinfo
+
+# Raw pack downloads and preview caches — all regenerable from the catalogue.
+.cache/
+
+# The screenshot harness writes hundreds of MB. A curated set lives in docs/.
+shots/

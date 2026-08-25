@@ -1,0 +1,134 @@
+{
+  "Bricks097": {
+    "color": {
+      "file": "Bricks097/color.webp",
+      "bytes": 67346
+    },
+    "roughness": {
+      "file": "Bricks097/roughness.webp",
+      "bytes": 83648
+    },
+    "normal": {
+      "file": "Bricks097/normal.webp",
+      "bytes": 63768
+    },
+    "ao": {
+      "file": "Bricks097/ao.webp",
+      "bytes": 56304
+    },
+    "height": {
+      "file": "Bricks097/height.webp",
+      "bytes": 16186
+    }
+  },
+  "Grass001": {
+    "color": {
+      "file": "Grass001/color.webp",
+      "bytes": 72092
+    },
+    "roughness": {
+      "file": "Grass001/roughness.webp",
+      "bytes": 95048
+    },
+    "normal": {
+      "file": "Grass001/normal.webp",
+      "bytes": 115290
+    },
+    "ao": {
+      "file": "Grass001/ao.webp",
+      "bytes": 110602
+    },
+    "height": {
+      "file": "Grass001/height.webp",
+      "bytes": 124626
+    }
+  },
+  "Ground054": {
+    "color": {
+      "file": "Ground054/color.webp",
+      "bytes": 37184
+    },
+    "roughness": {
+      "file": "Ground054/roughness.webp",
+      "bytes": 51988
+    },
+    "normal": {
+      "file": "Ground054/normal.webp",
+      "bytes": 73662
+    },
+    "ao": {
+      "file": "Ground054/ao.webp",
+      "bytes": 27460
+    },
+    "height": {
+      "file": "Ground054/height.webp",
+      "bytes": 23182
+    }
+  },
+  "Ice003": {
+    "color": {
+      "file": "Ice003/color.webp",
+      "bytes": 31280
+    },
+    "roughness": {
+      "file": "Ice003/roughness.webp",
+      "bytes": 28126
+    },
+    "normal": {
+      "file": "Ice003/normal.webp",
+      "bytes": 6398
+    },
+    "height": {
+      "file": "Ice003/height.webp",
+      "bytes": 23902
+    },
+    "ao": {
+      "file": "Ice003/ao.webp",
+      "bytes": 17434
+    }
+  },
+  "Lava004": {
+    "color": {
+      "file": "Lava004/color.webp",
+      "bytes": 48244
+    },
+    "roughness": {
+      "file": "Lava004/roughness.webp",
+      "bytes": 40638
+    },
+    "normal": {
+      "file": "Lava004/normal.webp",
+      "bytes": 66924
+    },
+    "height": {
+      "file": "Lava004/height.webp",
+      "bytes": 20414
+    },
+    "ao": {
+      "file": "Lava004/ao.webp",
+      "bytes": 14572
+    }
+  },
+  "Snow010A": {
+    "color": {
+      "file": "Snow010A/color.webp",
+      "bytes": 3350
+    },
+    "roughness": {
+      "file": "Snow010A/roughness.webp",
+      "bytes": 72640
+    },
+    "normal": {
+      "file": "Snow010A/normal.webp",
+      "bytes": 37582
+    },
+    "ao": {
+      "file": "Snow010A/ao.webp",
+      "bytes": 10200
+    },
+    "height": {
+      "file": "Snow010A/height.webp",
+      "bytes": 16936
+    }
+  }
+}
