@@ -130,6 +130,18 @@ console.log(`\nshots/material-check.png  ${W}x${H}`)
 // but the HUE of a material should survive any lighting, and when it does not
 // something in our pipeline is tinting or desaturating it.
 console.log("\nhue, reference vs ours (a large gap means WE are wrong):")
+// Compare against the pack's own ALBEDO as well as its preview render.
+//
+// The preview is a LIT sphere under the library's studio, so a gap against it
+// bundles their lighting in with ours. Fine on a saturated material, badly
+// misleading on a pale one, because hue is unstable where saturation is low:
+// Ice003 flagged at 51 degrees, and tracing the chain showed its source albedo
+// is hue 183 while ambientCG's own preview of that same albedo renders at 135.
+// Ours is 185 — two degrees from the texture it was made from. The flag had
+// fired on THEIR lighting, not on our pipeline.
+//
+// The albedo is the honest reference for "is our pipeline tinting anything",
+// and the material's saturation says how much either number is worth.
 for (const r of rows) {
   if (!r.reference) continue
   const hue = async (buf) => {
@@ -146,10 +158,26 @@ for (const r of rows) {
   }
   const a = await hue(r.reference)
   const o = await hue(r.ours)
-  let d = Math.abs(a.h - o.h)
-  if (d > 180) d = 360 - d
-  const flag = d > 25 ? "  <-- CHECK" : ""
+  const circ = (x, y) => { const v = Math.abs(x - y); return v > 180 ? 360 - v : v }
+  const d = circ(a.h, o.h)
+
+  // ...and against the albedo the render was actually made from.
+  let alb = null, dAlb = null
+  try {
+    alb = await hue(await readFile(`public/textures/${r.set.slug}/color.webp`))
+    dAlb = circ(alb.h, o.h)
+  } catch { /* not baked locally; the preview comparison still stands */ }
+
+  // Hue is meaningless where there is no colour to carry it. Below this a large
+  // delta says the material is grey, not that the pipeline is wrong.
+  const pale = Math.min(a.sat, o.sat) < 0.15
+  const flag = dAlb !== null
+    ? (dAlb > 25 ? "  <-- CHECK (vs albedo)" : "")
+    : (d > 25 && !pale ? "  <-- CHECK" : "")
   console.log(
-    `  ${r.set.face} ${(r.asset?.name ?? r.set.slug).padEnd(18)} ref ${a.h.toFixed(0).padStart(3)}° sat ${a.sat.toFixed(2)}   ours ${o.h.toFixed(0).padStart(3)}° sat ${o.sat.toFixed(2)}   Δhue ${d.toFixed(0)}°${flag}`
+    `  ${r.set.face} ${(r.asset?.name ?? r.set.slug).padEnd(18)} ref ${a.h.toFixed(0).padStart(3)}° sat ${a.sat.toFixed(2)}   ` +
+    `ours ${o.h.toFixed(0).padStart(3)}° sat ${o.sat.toFixed(2)}   Δpreview ${d.toFixed(0).padStart(2)}°   ` +
+    (alb ? `albedo ${alb.h.toFixed(0).padStart(3)}° Δ${dAlb.toFixed(0).padStart(2)}°` : `albedo    n/a`) +
+    `${flag}`
   )
 }

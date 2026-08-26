@@ -16,7 +16,7 @@
     "transmission": 0,
     "thickness": 0.4,
     "ior": 1.5,
-    "sheen": 0.7,
+    "sheen": 0,
     "sheenTint": "#cfe8a8",
     "flow": [
       0,

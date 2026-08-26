@@ -862,6 +862,361 @@ node tools/trace-check.mjs --samples 1,16,64,256   # convergence, gated on sampl
 node tools/trade-check.mjs                         # what tracing gains and costs
 ```
 
+### The worker is gone, and the artifact was shipping without its own body
+
+The worker deletion was real: no `new Worker(`, no `ParallelMeshBVHWorker`, no
+`?worker` import anywhere in `src/` or `tools/`, and none in either built
+artifact. The eight occurrences of the string "Worker" that survive in the
+bundle are three-gpu-pathtracer's own `setBVHWorker` API, with `_bvhWorker`
+null and `_buildAsync` false — the synchronous path, which is the one we want.
+One stale comment still claimed the BVH ran off-thread, directly above the code
+that builds it on-thread; that is now gone too.
+
+Checking it properly meant loading the artifact rather than reading it, and that
+turned up a separate bug the greps could never have found. **The artifact 404'd
+on four of its own textures:**
+
+```
+404 /textures/acg-Rubber004/color.webp
+404 /textures/acg-Rubber004/normal.webp
+404 /textures/acg-Rubber004/ao.webp
+404 /textures/acg-Rubber004/roughness.webp
+```
+
+`acg-Rubber004` is `BODY_PACK` — the cube's own plastic. The inliner walked
+`faceSets.json`, and the body is not a face, so every artifact ever built shipped
+the six worlds and left the body untextured. Nothing errored on screen. The body
+simply rendered as flat black: this file has a whole section on that material
+being 29% of the frame, and the packaging step had been quietly undoing it.
+
+Measured on the body pixels only — the crop is 85% tile, so a whole-crop mean
+moves 125.1 to 126.4 and says nothing:
+
+| | body pixels crushed to 0 | mean body value |
+|---|---|---|
+| without the pack | **79.0%** | 6.08 |
+| with it | 17.6% | 15.88 |
+
+`BODY_PACK` is now read out of `MetalRubics.tsx` by the inliner rather than
+repeated in it, so the two cannot drift apart again. `tools/artifact-check.mjs`
+loads both artifacts under a CSP that mimics the artifact sandbox and fails on
+any console error, failed request or CSP violation. Both now report zero.
+
+### Dragging, measured over the whole loop rather than the easy part
+
+The previous measurement stopped at `mouse.up`, which is exactly where v2's
+expensive work starts — and letting go is when a person is most likely to grab
+it again. `tools/drag-cost.mjs` now measures three phases: the drag, the two
+seconds after release, and a second drag started while the tracer is already
+running.
+
+| | median | p95 | worst | frames >33 ms |
+|---|---|---|---|---|
+| v1 drag | 5.5 | 6.8 | 23.9 | 0/364 |
+| v1 release | 5.6 | 6.4 | 18.7 | 0/352 |
+| v1 regrab | 5.6 | 6.3 | 16.5 | 0/327 |
+| v2 drag | 5.6 | 13.9 | 19.1 | 0/240 |
+| v2 release | 5.6 | 11.7 | 20.4 | 0/328 |
+| v2 regrab | 5.6 | 5.9 | 7.1 | 0/244 |
+
+The release stall is gone entirely — the cached clones and cached sliced
+geometry did that. What was left was six frames of 33-55 ms, and reporting
+*where* the slow frames fell rather than only how many was what identified them:
+**all six in the first 7% of the drag**, then nothing.
+
+The obvious reading — that switching a converged frame back to raster costs
+that — is wrong, and one variable disproved it. `?pts=` sets `maxSamples`, so the
+same build can be told never to converge:
+
+| grabbing a frame that is | slow frames | worst |
+|---|---|---|
+| converged (`pausePathTracing` on) | **0/105** | 9 ms |
+| still accumulating | 8/69 | 54 ms |
+
+Backwards from the guess. It is not the switch and it is not the GPU
+downclocking; it is that grabbing mid-accumulation waits on work already queued.
+One `renderSample()` draws one tile of a 3x3 sample and sits on an animation
+frame, so tiles are ISSUED at the display's refresh rate and RETIRED at whatever
+they cost. Those two numbers are unrelated, and when the first is larger the
+difference piles up in the driver queue. The harness runs rAF unthrottled at
+~178 fps, so it built a backlog every time; a 144 or 240 Hz monitor is the same
+machine doing the same thing.
+
+A fixed cap fixes it and throws away throughput on anything faster than the cap.
+The GPU already knows the right rate, so ask it: a `fenceSync` is placed after
+each tile and the next one is not issued until `clientWaitSync` says the last has
+landed. Issue rate then tracks retire rate exactly.
+
+Measured after: **0 slow frames in every phase**, and accumulation at 8.7
+samples/s — 78 tiles/s, comfortably above the 60/s the fallback would allow,
+which is the proof that the fence is actually signalling rather than timing out.
+The wait is bounded at one frame and then forced, because this project has
+already lost a day to `KHR_parallel_shader_compile` being present and never
+answering. Any driver signal gets a bounded wait now, on principle.
+
+On the artifact the first drag after load is bumpy for BOTH builds — 20 slow
+frames of 188 in v1, which has no tracer at all — and the second drag is clean
+(0/292). That is a 12.5 MB single file still decoding its textures, not the
+hybrid.
+
+### "The colours distort when I turn": what it actually was
+
+Two readings, both measured rather than chosen between, by
+`tools/turn-colour.mjs`.
+
+**Turning the whole cube does not distort anything.** Sampled at a point
+projected from each face's own centre — a fixed screen rectangle stops being
+about the material the moment the object turns — across a full 360°:
+
+| face | hue spread, v1 | hue spread, v2 |
+|---|---|---|
+| grass | 7.8° | 7.1° |
+| lava | 12.0° | 2.3° |
+| snow | 1.5° | 1.6° |
+| sand | 4.5° | 3.9° |
+| brick | 7.9° | 5.3° |
+
+Nothing clips. A layer quarter-turn does not distort anything either: driven by
+hand against a frozen pose, one tile tracked through 0-90° in 15° steps, the
+tile keeps its own material throughout.
+
+**What does shift is the handoff.** v1 and v2 paired POSE BY POSE — which is
+what a viewer sees, one image settling under them — showed the settled frame
+arriving in a different colour:
+
+| face | mean ΔHue | mean ΔSat | mean ΔVal |
+|---|---|---|---|
+| grass | +4.7° | **-0.222** | +0.065 |
+| lava | -2.0° | +0.008 | -0.131 |
+| sand | +0.3° | +0.039 | -0.108 |
+| brick | +1.1° | -0.051 | -0.026 |
+| snow | -0.6° | +0.006 | -0.012 |
+
+Grass losing 22 points of saturation is not traced occlusion — occlusion darkens,
+it does not desaturate — and grass got BRIGHTER while everything else darkened.
+Brighter and less saturated is something white being added, and grass is one of
+only two faces carrying sheen. Setting its sheen to 0 collapsed ΔSat from -0.222
+to -0.031, which named the cause.
+
+The parameters are not the problem: the traced material list reports sheen 0.7,
+sheenRoughness 0.85, sheenColor `cfe8a8` — identical to the raster's. **Three's
+raster sheen and a path-traced sheen lobe are different models given the same
+numbers**, and on a saturated face at 0.7 that difference is a quarter of the
+saturation.
+
+Rendered head-on, sheen was buying grass almost nothing while costing it 0.13 of
+saturation in the raster too (0.554 with, 0.683 without). So it is off for grass.
+Snow keeps its sheen: at saturation 0.09 there is nothing for the mismatch to
+take, and measured, there isn't — ΔSat 0.006. The rule is narrow and checkable:
+**sheen must not be strong on a saturated face, because the two renderers
+disagree about it and only a saturated face shows the disagreement.**
+
+After, at the same poses:
+
+| face | mean ΔHue | mean ΔSat | mean ΔVal |
+|---|---|---|---|
+| grass | +0.9° | **-0.015** | -0.041 |
+| lava | -2.1° | +0.008 | -0.125 |
+| sand | +0.4° | +0.037 | -0.107 |
+| brick | +1.1° | -0.056 | -0.024 |
+| snow | -0.6° | +0.006 | -0.011 |
+
+What remains is value on lava and sand, about -0.11, and that one is on purpose:
+it is the traced occlusion and the real contact shadow, and removing it would
+mean throwing away the light transport v2 exists to compute. Hue and saturation
+now hold across the handoff on every face.
+
+### Four more measurements that lied
+
+**A contact sheet resized 2:1 destroys the thing under question.** The first
+strip of a layer turn came back showing flat, untextured colour blocks, which
+reads exactly like a material failing to load. The only flat thing was the
+`.resize(300, 280)` in the tool. Crops for judging texture are written at 1:1.
+
+**A probe that re-picks its subject is not tracking anything.** Following "the
+most camera-facing tile" through a turn reported the hue swinging 170°. Nothing
+swung; the probe changed which tile it was looking at, from snow at 207° to sand
+at 43°. A tracked sample has to lock onto one mesh and one face index and stay
+there.
+
+**An under-converged frame clips from noise.** The sweep ran at 90 samples for
+speed, and v2's snow patch came back with up to 17% of its pixels at 250+ against
+v1's 0% — which reads as the tracer blowing out highlights. At the shipping 240
+samples it is **0.0%**, and at 500 also 0.0%. Variance adds bright outliers, so
+convergence has to be part of any measurement of clipping.
+
+**A whole-crop mean cannot see a material that occupies a seventh of the crop.**
+The missing body pack moved the crop mean by 1.3 out of 255 while crushing 79% of
+the body's own pixels to black. Splitting the crop on luma first is what made it
+a number instead of an impression.
+
+### `npm run build` was broken, and the artifact path hid it
+
+`tsc -b` failed on `DEFAULTS.colorMode`, whose literal widened to `string` and
+then stopped satisfying its own union at the call site. `tools/build-artifact.mjs`
+calls `vite build` directly, which does not typecheck, so the artifact kept
+building and the documented build command did not work. `as const` on the
+literal, and a note saying why it is there.
+
+## Audited against the handbook, and three of its warnings landed
+
+Re-run with `render-verification`, `realtime-quality-budget` and
+`pbr-material-audit` loaded. Three of the things they warn about were live in
+work that had just been called done.
+
+### The frame-time median was the harness, not the render
+
+The handbook's warning is blunt: *if a harness reports the same timing across
+wildly different configurations, it is not bound by the thing you are measuring
+and the number means nothing.* Every drag run here reported a median of 5.5-5.6
+ms — for v1, for v2, for all three phases of both. That is the warning's exact
+signature and it went unexamined.
+
+`tools/harness-honesty.mjs` sweeps load against reported frame time:
+
+| configuration | canvas px | median |
+|---|---|---|
+| 500x400 dpr1 | 0.31M | 5.8 |
+| 1100x900 dpr1 | 0.99M | 5.6 |
+| 1100x900 dpr2 | 3.03M | 5.7 |
+| 1600x1200 dpr2 | 5.88M | **14.9** |
+| 1100x900 dpr1, **parallax off** | 0.99M | 5.6 |
+| 1100x900 dpr1, **8x tessellated** | 0.99M | 5.6 |
+
+Ten times the pixels: no response. Parallax — 16 texture fetches per pixel —
+switched off entirely: **0.0 ms**. Eight times the tessellation: **0.1 ms**. The
+floor is 5.6 ms, about 179 fps, and it is the harness's animation-frame pacing.
+
+So the earlier claim that "v2 matches v1 while dragging, 5.6 against 5.6" was
+true and empty: both were reporting the floor. What survives is the part that
+CLEARS the floor — the spike counts and the worst-frame figures — and those do
+still say what they said: six frames of 33-55 ms before the tile fence, none
+after.
+
+### The pixel ratio is the lever, and it was inherited rather than measured
+
+Swept at a fixed window with the budget off, two separate runs:
+
+| cap | canvas px | run A | run B |
+|---|---|---|---|
+| 2.0 | 7.68M | 20.9 | 13.8 |
+| **1.75** | 5.88M | **16.1** | **10.4** |
+| 1.5 | 4.32M | 11.1 | 7.3 |
+| 1.25 | 3.00M | 7.3 | 5.9 |
+| 1.0 | 1.92M | 5.5 | 5.8 |
+
+Monotonic across five points twice. **1.75 against 2.0 is 23% fewer pixels for
+23-25% less frame time** — the handbook's own claim, reproduced here instead of
+quoted, and confirmation the scene is fill-bound almost perfectly.
+
+The consequence had been missed. At the shipped 1.75 cap, a full-window canvas
+on a large display lands at **16.1 ms — the entire 60 fps budget, with nothing
+spare.** That is what "it lags when I drag" is on a big monitor, and v1 does it
+exactly as readily as v2, because it is the raster path and not the tracer.
+
+`?pr=` and `?pxbudget=` exist now for the reason the handbook gives: an effect
+you cannot switch off is an effect you cannot measure, and this was the largest
+lever in the scene sitting in a hard-coded constant.
+
+### The pixel budget that did not pay
+
+Built, measured, reverted. The reasoning was clean: v2's tracer already budgets
+PIXELS rather than capping a ratio, so its cost is the same on a laptop and on a
+large monitor; the raster path caps the ratio and lets the total grow with the
+window, which is the same bug one layer up.
+
+The first measurement had budget-off and budget-on in separate blocks minutes
+apart — and this machine shares a GPU with the user's browser and has been
+watched to swing the same configuration by 2x. A difference measured that way
+cannot be told from drift. Interleaved instead, at 1900x1400 dpr2
+(`tools/budget-ab.mjs`):
+
+| round | budget off | budget on | paired |
+|---|---|---|---|
+| 1 | 8.15M, 13.1 ms | 3.50M, 17.3 ms | **-32%** |
+| 2 | 8.15M, 18.1 ms | 3.50M, 18.4 ms | -2% |
+| 3 | 8.15M, 19.0 ms | 3.50M, 17.5 ms | +8% |
+
+Two rounds worse. Rendering 3.5M pixels into an 8.15M window costs about what
+rendering 8.15M natively costs — the compositor's upscale appears to eat the
+saving. That sits awkwardly beside the ratio sweep above, and the discrepancy is
+NOT resolved; the honest statement is that the effect is smaller than this
+machine's noise and the machine cannot settle it.
+
+Default 0. An unproven change that costs sharpness is not a change worth having.
+`?pxbudget=N` is there for anyone with a quiet machine.
+
+### The ice that was not wrong, and the reference that lied
+
+The sheen fix had been verified by comparing v1 against v2 — two of our own
+renders, and the handbook is explicit that grading a render against another
+render proves it changed, not that it improved. The external reference was free
+the whole time: ambientCG ships a preview sphere with every pack, and
+`tools/material-check.mjs` already sets ours beside it.
+
+It flagged **Ice003 at 51 degrees**, twice the threshold, three times its
+reference saturation, and visibly darker. Ice carries no grade at all — gain 1,
+sat 1, contrast 1 — so nothing was deliberately shifting it. It is the only face
+with `clearcoat: 1`, which made a cool environment reflecting off a clearcoat the
+obvious cause. Measured: clearcoat 0 gives **51 degrees**. Ruled out.
+
+So the chain was walked instead — source texture, our bake, the render — because
+a flag against a lit sphere bundles three separable things into one number
+(`tools/ice-trace.mjs`, which takes any slug):
+
+| | rgb | hue | sat |
+|---|---|---|---|
+| ambientCG's own colour map, from the pack zip | 73, 89, 89 | **183** | 0.180 |
+| re-baked the shipping way | 73, 89, 89 | 182 | 0.178 |
+| what actually ships | 73, 89, 89 | 182 | 0.178 |
+| **our rendered face** | | **185** | 0.19 |
+| **ambientCG's own preview of that albedo** | | **135** | 0.08 |
+
+Our bake is faithful to 0.8 degrees and our render is **2 degrees** from the
+texture it was made from. The pack's own preview is **48 degrees** from its own
+albedo, because their studio is warm and the material's saturation is 0.18 —
+and hue is unstable wherever there is little colour to carry it.
+
+**The flag fired on the reference, not on us.** Compared against the albedo each
+face was actually built from, the whole set is clean:
+
+| face | Δ vs preview | Δ vs own albedo |
+|---|---|---|
+| Grass 001 | 7° | 9° |
+| Lava 004 | 5° | 2° |
+| Snow 010A | 6° | 1° |
+| **Ice 003** | **50°** | **3°** |
+| Ground 054 | 7° | 8° |
+| Bricks 097 | 3° | 4° |
+
+Grass at 9 degrees from its albedo, with more saturation than the pack's own
+preview, is the external confirmation the sheen removal was right.
+
+The handbook's rule — *hue must survive any lighting; flag over 25 degrees* — is
+sound and it needs one qualification, which is now in the tool. It assumes the
+reference is neutral and the material has enough saturation to hold a hue.
+Neither holds for a pale material photographed under someone else's studio. So
+`material-check` now prints delta against the ALBEDO beside delta against the
+preview, and flags on the albedo, which is the only one of the two that is
+actually a statement about our pipeline.
+
+Cost of getting this wrong: an afternoon spent correcting a face that was
+already right. It was very nearly spent — clearcoat was one measurement away
+from being "fixed" on a material that did not need fixing.
+
+### The artifact is over the payload budget, and the body-pack fix pushed it there
+
+The handbook's target is under 8 MB transferred. The artifact is **12.48 MB**,
+up from 10.37 MB because inlining the missing body pack added 2.11 MB. Base64 is
+a third larger than the bytes it carries, so 8.33 MB of assets becomes about 11.1
+MB of document before the 1,387 KB of JS.
+
+Stated as an exception rather than fixed: the artifact format requires every byte
+in the file, and the alternative is shipping a cube whose own plastic has no
+material — which is the regression that was just repaired. The lever, if it
+matters later, is the one the handbook names: KTX2, UASTC for the normal maps and
+ETC1S for albedo, instead of 512 WebP.
+
 ## The harness
 
 ```bash
@@ -884,6 +1239,17 @@ node tools/bake-textures.mjs      # re-derive the shipped 512 WebP set
 Baked packs land in `public/textures/<src>-<id>/` with a `pack.json` beside
 them, namespaced so the two libraries cannot collide. The picker bakes on
 demand, so the CLI baker is only needed to re-derive a set from scratch.
+
+```bash
+node tools/harness-honesty.mjs  # is the frame time a measurement or a floor?
+node tools/ice-trace.mjs <slug>  # a pack's hue from source zip to shipped file
+node tools/budget-ab.mjs        # interleaved A/B, for effects near the noise
+node tools/cachekey-check.mjs   # two faces on one pack: do they still grade apart?
+node tools/artifact-check.mjs   # load the SHIPPED file under an artifact-like CSP
+node tools/body-pack-check.mjs  # the same artifact with and without the body pack
+node tools/turn-colour.mjs      # colour under whole-cube rotation and layer turns
+node tools/drag-cost.mjs        # drag, release and regrab, timed inside the page
+```
 
 ```bash
 node tools/catalog.mjs          # rebuild the 2,854-material index

@@ -250,8 +250,45 @@ const FACE_POSE: Array<[number, number]> = [
     [0, Math.PI],      // -z
 ]
 
+/**
+ * Total raster pixels allowed per frame. **Off by default — see below.**
+ *
+ * The reasoning was sound and the measurement did not support it, so it does not
+ * ship. Recorded here because the next person will have the same idea.
+ *
+ * The idea: v2's tracer already budgets pixels rather than capping a ratio, so
+ * its cost is the same on a laptop and on a large monitor. The raster path caps
+ * the RATIO and lets the total grow with the window, which is the same bug one
+ * layer up. Capping the buffer at 3.5M should have bought most of the frame.
+ *
+ * Interleaved A/B at 1900x1400 dpr2, budget off against on, three rounds
+ * alternating so ambient drift lands on both arms — `tools/budget-ab.mjs`:
+ *
+ *   round 1   8.15M 13.1 ms   ->  3.50M 17.3 ms   -32%
+ *   round 2   8.15M 18.1 ms   ->  3.50M 18.4 ms    -2%
+ *   round 3   8.15M 19.0 ms   ->  3.50M 17.5 ms    +8%
+ *
+ * Two rounds WORSE. Rendering 3.5M pixels into an 8.15M window costs about what
+ * rendering 8.15M natively costs — the compositor's upscale appears to eat the
+ * saving — and the spread is wider than the effect either way.
+ *
+ * The pixel RATIO lever is a different matter and is well supported: swept at a
+ * fixed window it is monotonic across five points in two separate runs, and 1.75
+ * against 2.0 measured 23% fewer pixels for 23% less frame time. Those two
+ * results are hard to reconcile and that is not resolved; this machine shares a
+ * GPU with the user's browser and swings 2x, which is enough to swallow it.
+ *
+ * So: `?pxbudget=N` turns it on for anyone able to measure it on a quiet
+ * machine. Default 0, because an unproven change that costs sharpness is not a
+ * change worth having.
+ */
+const RASTER_PIXEL_BUDGET = 0
+
 const DEFAULTS = {
-    colorMode: "metallic",
+    // `as const` or the literal widens to string, and `colorMode` stops
+    // satisfying its own union at the call site — which broke `tsc -b`, and so
+    // `npm run build`, while `vite build` (no typecheck) kept working.
+    colorMode: "metallic" as const,
     colors: ["#B71234", "#FF5800", "#FFFFFF", "#FFD500", "#009B48", "#0046AD"],
     tint: "#ffffff",
     cubeGrid: 3,
@@ -1481,6 +1518,16 @@ type Config = {
     aoRadius?: number
     aoScale?: number
     aoThickness?: number
+    /**
+     * Device pixel ratio cap. Parallax marches 16 texture fetches per pixel, so
+     * cost scales with pixel count and nothing else in the scene moves the
+     * frame time as far. It is here as a prop because a value that cannot be
+     * switched cannot be measured, and this one was a hard-coded constant while
+     * being the largest lever in the build.
+     */
+    pixelRatio?: number
+    /** Total raster pixels allowed per frame. 0 disables the budget. */
+    pixelBudget?: number
     segments?: number
     /** Global multiplier on every face's displacement, for sweeping it. */
     disp?: number
@@ -1612,10 +1659,9 @@ class MetallicCubeScene {
             antialias: true,
             alpha: true,
         })
-        // 1.75, not 2. Parallax marches 16 texture fetches per pixel, so cost scales
-// directly with pixel count — dropping the cap from 2.0 renders 23%
-        // fewer pixels, which is the single largest lever in the whole scene.
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75))
+        // Set properly by applyPixelRatio() as soon as a size is known; this is
+        // only so the first frame before setSize() is not at the raw dpr.
+        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.pixelRatio ?? 1.75))
         this.renderer.outputColorSpace = THREE.SRGBColorSpace
         const el = this.renderer.domElement
         el.style.position = "absolute"
@@ -2295,9 +2341,46 @@ sun.shadow.mapSize.set(2048, 2048)
         if (this.disposed || width <= 0 || height <= 0) return
         this.width = width
         this.height = height
+        this.applyPixelRatio()
         this.renderer.setSize(width, height, false)
         this.composer?.setSize(width, height)
         this.updateCamera()
+    }
+
+    /**
+     * Budget PIXELS, not a ratio.
+     *
+     * A ratio cap bounds sharpness and leaves total cost free to grow with the
+     * window, and this scene's cost is per pixel — parallax marches 16 texture
+     * fetches for each one. Measured on an RX 6650 XT, frame time tracks pixel
+     * count linearly and almost perfectly: 7.68M px 20.9 ms, 5.88M 16.1, 4.32M
+     * 11.1, 3.00M 7.3, 1.92M 5.5. Dropping the cap from 2.0 to 1.75 renders 23%
+     * fewer pixels and takes 23% off the frame time — the handbook's claim,
+     * reproduced here rather than inherited.
+     *
+     * The consequence is the part that was missed. At the shipped 1.75 cap a
+     * full-window canvas on a large display lands at **16.1 ms** — the whole 60
+     * fps budget, with nothing left for anything else on the machine. That is
+     * what "it lags when I drag" is, and v1 does it as readily as v2, because
+     * it is the raster path and not the tracer.
+     *
+     * The obvious answer — budget total pixels, the way v2's tracer already does
+     * for itself — was built, measured and did NOT pay. See RASTER_PIXEL_BUDGET
+     * for the interleaved A/B that killed it. It is off by default and reachable
+     * through `?pxbudget=N`.
+     *
+     * What remains proven is the ratio: `?pr=` forces it, so the cap can be
+     * re-measured by anyone rather than inherited from this comment.
+     */
+    private applyPixelRatio() {
+        const cap = this.cfg.pixelRatio ?? 1.75
+        const dpr = Math.min(window.devicePixelRatio || 1, cap)
+        const budget = this.cfg.pixelBudget ?? RASTER_PIXEL_BUDGET
+        const area = Math.max(1, this.width * this.height)
+        const ratio = budget > 0 ? Math.min(dpr, Math.sqrt(budget / area)) : dpr
+        // Never go below 1: a blurry hero is a worse failure than a slow one,
+        // and under 1 the tile edges alias badly enough to read as broken.
+        this.renderer.setPixelRatio(Math.max(1, ratio))
     }
 
     /**
@@ -2747,7 +2830,12 @@ sun.shadow.mapSize.set(2048, 2048)
             // A handle on the built scene, for offline bakes. Occlusion is a
             // property of the GEOMETRY, so it can be computed once against the
             // real meshes rather than approximated at runtime.
-            w.__cube = { scene: this.scene, cubies: this.cubies, group: this.group }
+            // The camera comes with it, because a measurement that samples a
+            // FIXED screen rectangle stops being about the material the moment
+            // the object turns — and turning is the thing under test. With the
+            // camera here the harness can project a specific tile's own centre
+            // and follow it.
+            w.__cube = { scene: this.scene, cubies: this.cubies, group: this.group, camera: this.camera, pivot: this.pivot }
             // the harness waits on this, so it never shoots mid-rise
             w.__settled = this.age > REST_SECONDS + RISE_SECONDS + 0.4
             w.__pt = this.tracer
@@ -2848,6 +2936,8 @@ interface MetallicCubeProps {
     aoRadius?: number
     aoScale?: number
     aoThickness?: number
+    pixelRatio?: number
+    pixelBudget?: number
     segments?: number
     disp?: number
     pom?: number
@@ -2907,6 +2997,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         aoScale,
         aoThickness,
         segments,
+        pixelRatio,
+        pixelBudget,
         disp,
         pom,
         style,
@@ -2963,6 +3055,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         aoScale,
         aoThickness,
         segments,
+        pixelRatio,
+        pixelBudget,
         disp,
         pom,
     }
@@ -3047,6 +3141,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         aoScale,
         aoThickness,
         segments,
+        pixelRatio,
+        pixelBudget,
         disp,
         pom,
     ])

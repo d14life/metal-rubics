@@ -93,6 +93,20 @@ const COMPILE_GRACE_FRAMES = 240
  */
 const TRACE_PIXEL_BUDGET = 1_200_000
 
+/**
+ * How long to wait for a GPU fence before issuing the next tile anyway.
+ *
+ * The fence below is the real gate, and this is what stops it becoming another
+ * signal that never comes. This project has already been bitten once by exactly
+ * that: `KHR_parallel_shader_compile` is present on this machine and simply
+ * never reports completion, so a wait with no bound rendered nothing, for ever,
+ * in silence. Any driver signal gets a bounded wait now, on principle.
+ *
+ * 16 ms is one frame at 60 Hz, so if the fence never signals the behaviour
+ * degrades to exactly the fixed rate limit it replaced — never to a stall.
+ */
+const TILE_FENCE_TIMEOUT_MS = 1000 / 60
+
 export type TraceOpts = {
     /** Bounces of indirect light. 3 is enough for floor bounce; 5+ is for interiors. */
     bounces?: number
@@ -172,14 +186,7 @@ export class PathTraceLayer {
             // One material per mesh, world transforms baked, and the raw
             // equirect for the environment. See buildTraceScene.
             const traced = this.buildTraceScene()
-            // Build the acceleration structure on a WORKER.
-            //
-            // Synchronously it blocks the main thread for a measured 3.6 s, and
-            // that lands the moment the user lets go of the object — the worst
-            // possible time, because it is exactly when they are most likely to
-            // grab it again. Off-thread, the page keeps rastering at v1 speed
-            // and simply starts tracing a little later.
-            // Built synchronously, on purpose.
+            // The acceleration structure is built SYNCHRONOUSLY, on purpose.
             //
             // This blocked for 3.6 s and was moved to a ParallelMeshBVHWorker,
             // which fixed it in dev and broke the self-contained build — a
@@ -227,10 +234,57 @@ export class PathTraceLayer {
         // into it. Without this the GPU stays pinned at 100% forever on an
         // image that is no longer changing, and the next drag has to queue
         // behind all of it — which is what "it lags" actually was.
+        //
+        // The same pause also RATE-LIMITS the tiles. One `renderSample()` is
+        // one tile of a 3x3 sample, issued once per animation frame — so the
+        // page issues tiles at the display's refresh rate while the GPU retires
+        // them at whatever they actually cost. Those two numbers are unrelated,
+        // and when the first is larger the difference piles up in the driver
+        // queue. Grabbing the object then waits for that whole backlog to drain
+        // before the first raster frame can present: measured 8 frames of
+        // 33-55 ms on a harness running rAF at ~178 fps, against ZERO on the
+        // same build once it had converged and stopped issuing.
+        //
+        // It is not a headless artifact — a 144 or 240 Hz monitor is the same
+        // machine issuing three or four tiles for every one it can retire.
+        //
+        // A fixed cap fixes it and throws away throughput on any machine faster
+        // than the cap. The GPU already knows the right rate, so ask it: issue
+        // the next tile only once a fence placed after the last one has
+        // signalled. Issue rate then TRACKS retire rate exactly, with no
+        // backlog and no arbitrary number.
         const t = this.tracer as unknown as { pausePathTracing: boolean }
-        t.pausePathTracing = this.converged
+        const due = this.tileRetired()
+        t.pausePathTracing = this.converged || !due
         this.tracer.renderSample()
+        if (due && !this.converged) this.fence()
         return true
+    }
+
+    private sync: WebGLSync | null = null
+    private fenceAt = 0
+    /** True when the GPU has finished the last tile — or waited long enough. */
+    private tileRetired(): boolean {
+        const gl = this.renderer.getContext() as WebGL2RenderingContext
+        if (!this.sync) return true
+        const r = gl.clientWaitSync(this.sync, 0, 0)
+        const done = r === gl.ALREADY_SIGNALED || r === gl.CONDITION_SATISFIED
+        // A driver that never answers must not stop the image converging, so
+        // the wait is bounded and then forced. See TILE_FENCE_TIMEOUT_MS.
+        if (!done && performance.now() - this.fenceAt < TILE_FENCE_TIMEOUT_MS) return false
+        gl.deleteSync(this.sync)
+        this.sync = null
+        return true
+    }
+
+    private fence() {
+        const gl = this.renderer.getContext() as WebGL2RenderingContext
+        if (typeof gl.fenceSync !== "function") return
+        this.sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
+        this.fenceAt = performance.now()
+        // Without a flush the fence can sit unsubmitted, and a poll for it then
+        // reports "not done" for ever regardless of what the GPU is doing.
+        gl.flush()
     }
 
     /**

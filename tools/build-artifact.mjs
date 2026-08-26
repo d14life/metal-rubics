@@ -25,7 +25,20 @@ const OUT = path.join(ROOT, "artifact", V2 ? "metal-rubics-v2.html" : "metal-rub
 // Only what the six shipping faces actually reference. The picker is compiled
 // out of the build, so the other baked packs are not needed.
 const FACE_SETS = JSON.parse(await readFile(path.join(ROOT, "src/faceSets.json"), "utf8"))
-const SLUGS = [...new Set(FACE_SETS.map((f) => f.slug))]
+
+// ...plus the CUBE'S OWN PLASTIC, which is not a face and so is not in
+// faceSets.json. It was missing from every artifact built until now: the six
+// worlds inlined, the body 404'd, and the shipped file drew the body as flat
+// untextured black — the exact regression NOTES records fixing for the dev
+// build, silently reintroduced by the packaging step. Nothing errored on
+// screen; it just looked slightly wrong, which is why it survived.
+//
+// Read from the source rather than repeated here, so the two cannot drift.
+const SRC = await readFile(path.join(ROOT, "src/components/fx/MetalRubics.tsx"), "utf8")
+const BODY_PACK = /const BODY_PACK = "([^"]+)"/.exec(SRC)?.[1]
+if (!BODY_PACK) throw new Error("BODY_PACK not found in MetalRubics.tsx — the inliner cannot guess it")
+
+const SLUGS = [...new Set([...FACE_SETS.map((f) => f.slug), BODY_PACK])]
 const HDRI = "hdri/photo_studio_01.hdr"
 
 const MIME = { ".webp": "image/webp", ".hdr": "image/vnd.radiance", ".png": "image/png", ".jpg": "image/jpeg" }
