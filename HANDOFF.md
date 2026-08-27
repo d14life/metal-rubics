@@ -1,6 +1,8 @@
 # Continuing this project — read this first
 
-Paste the prompt at the bottom into a fresh Claude Code session started in this
+See `START-HERE.md` for how to run it and `HOW-IT-WORKS.md` for the plain-language
+explanation of the parallax. Paste the prompt at the bottom of this file into a
+fresh Claude Code session started in this
 repo. Everything above it is context that prompt assumes you have.
 
 ---
