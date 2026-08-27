@@ -1217,6 +1217,433 @@ material — which is the regression that was just repaired. The lever, if it
 matters later, is the one the handbook names: KTX2, UASTC for the normal maps and
 ETC1S for albedo, instead of 512 WebP.
 
+## The match cut, and fitting two knobs to a six-source shape
+
+Clicking a square dives the camera into that square, cuts, and rises into a
+Sahara. The cut is the whole trick: two different scenes one frame apart, and
+the join is invisible only if the outgoing and incoming frames agree on
+everything the eye checks before phase — scale, rotation, grade and light.
+
+Three of those four were solved. The fourth was not, and this is the record of
+why it could not be.
+
+| at the cut | tile | desert | |
+|---|---|---|---|
+| hue | 41° | 42° | matched |
+| contrast | 34.1 | 34.4 | matched |
+| **saturation** | **0.42** | **0.66** | **not matched** |
+| texel density | — | scale 0.855–0.930 | not matched |
+
+Three separate attempts moved saturation and each one gave back hue, contrast or
+value. That is not bad luck, it is arithmetic: **the desert had two knobs and the
+tile is lit by six sources.** A directional key, three RectAreaLights, a
+hemisphere bounce and a prefiltered studio probe — and FOUR of the six are cool.
+Cool light on a warm albedo is exactly what takes sand from gold to grey-tan, and
+a warm sun over a warm ground bounce cannot make that shape however it is tuned.
+It can only choose which measured number to be wrong on.
+
+### The rig is cloned now, not approximated
+
+`DesertWorld.placeRig` takes the cube's actual light objects — not a copy of
+their numbers, which would be a second definition free to drift — and maps them
+with the **similarity that carries the cube camera's pose at the cut onto the
+desert camera's pose at the cut**:
+
+    q = C_d + s · R · (p − C_c)        s = SAND_REPEAT_M / 2 = 1.45
+
+`s` is not a tuning constant. Both cut distances were already solved from one
+helper, and `fillDistance` makes the desert's exactly `SAND_REPEAT_M / 2` times
+the cube's — so the scale that maps the tile's sand onto the desert's sand is
+the same scale that maps the lamp lighting it. One transform does three jobs:
+every light's direction in the CAMERA's frame survives, distances scale with the
+scene, and orientations come along — which matters for the kicker, because it is
+1.2 × 0.8 and a rectangle that rolls is a different light. `lookAt` could not
+have done that last one; it derives roll from world up, and world up here is not
+world up there.
+
+Measured, same frozen pair, one variable (`?rig=0` restores the old two lights):
+
+| | two knobs | **cloned rig** |
+|---|---|---|
+| hue | 42 → 41, 0.4° | 42 → 42, **0.2°** |
+| saturation | 0.43 → 0.66, **Δ 0.23** | 0.43 → 0.41, **Δ 0.02** |
+| value | 0.51 → 0.44, Δ 0.07 | 0.52 → 0.53, **Δ 0.01** |
+| contrast | 36.6 → 30.1, Δ 6.5 | 36.9 → 36.9, **Δ 0.0** |
+| texel density | 0.860 | **0.985** |
+| mean at the join | 129.4 → 116.7, **−12.7** | 130.5 → 132.4, **+1.9** |
+
+Nothing was traded. That is the tell that the model was wrong rather than the
+numbers: once the shape is right every quantity lands at once.
+
+### Three things the matrix could not do on its own
+
+Each is silent — everything renders, just wrongly.
+
+**RectAreaLight ignores object scale.** three reads `width`/`height` off the
+light and takes the rotation of `matrixWorld` with `extractRotation`, which
+normalises the basis. A rect scaled by the matrix keeps its original size at 1.45×
+the distance, so its solid angle drops by s² and the irradiance with it.
+The sizes are scaled by hand.
+
+**A HemisphereLight is aimed by its POSITION read as a DIRECTION from the
+origin.** Sent through the full similarity it lands ten metres off the origin
+with its up axis pointing at the horizon. It takes `R` and never the translation.
+
+**The environment probe needs the same rotation.** three looks it up as
+`envMapRotation * reflectVec`, and that uniform is the TRANSPOSE of the scene's
+rotation — the inverse. Matching the cube's lookup for a direction that is
+itself rotated by R needs `E_desert = R · E_cube`. Left at identity the probe is
+the one source still lit from the wrong side, which is the exact fault the rest
+of the function exists to remove.
+
+### The texel density was a lens blur, and had been measured as a scale error
+
+`BokehPass` was constructed with `focus` pinned to the RESTING camera distance,
+26 units, and never touched again. Correct for the shipping frame; wrong for
+every frame of a dive, because the camera travels to 2.9 units while the focal
+plane stays where it was. **The tile arrives at the cut a long way outside it,
+and the desert never runs the composer at all.**
+
+So the outgoing frame was soft and the incoming frame was sharp. The correlation
+fit read 0.855 to 0.930 and was investigated repeatedly as a scale error — a
+blurred image and a magnified image both widen an autocorrelation curve, and the
+metric cannot tell them apart.
+
+| | texel density |
+|---|---|
+| focus pinned at 26 | 0.930 |
+| `?dof=0` | 1.005 |
+| **focus pulled onto the tile** | **0.985** |
+
+Pulling focus onto a subject you are diving at is what a real camera does, so
+the fix is not a workaround for the metric. Add it to the list of measurements
+that lie: **an autocorrelation scale fit cannot separate blur from magnification,
+and a post-process the metric does not know about will be attributed to the
+thing being measured.**
+
+### Matched at the cut, released everywhere else
+
+Cloning the rig outright bleached the arrival. The cube's rig is calibrated for
+a 57 mm object at EV −0.5 under a cold studio probe; pointed at 260 m of sand it
+reads as midday overexposure — mean 186.9 against the hand-set desert's 168.7,
+with the far dunes going near-white.
+
+The answer was already in the file, applied to the lens. The cut REQUIRES both
+sides at the same focal length, so the fov is matched exactly at the join and
+then widened over the arrival, because 10.8° is hopeless for a landscape. The
+rig is the same argument: a studio rig ten metres across is the right answer at
+the join and the wrong answer the moment a horizon is in frame. So it hands back
+to the desert's own sun and sky on the SAME easing that opens the lens.
+
+| final arrival frame | mean | sd |
+|---|---|---|
+| hand-set desert | 168.7 | 36.1 |
+| cloned rig, no handover | 186.9 | 30.8 |
+| **cloned rig, handover** | **165.6** | **45.3** |
+
+Closer to the original in exposure and with a quarter more modelling than either.
+`look` is 0 until 12% into the arrival, so the join cannot be pulled by it —
+and it is not: the cut numbers are identical with the blend in and out.
+
+**The DIRECTION is the part that must not swing.** Shadows turning during an
+arrival is a far louder fault than a colour warming, so both ends use the matched
+direction and only the elevation moves, only upward, and only on the light that
+fades IN. That is where the old horizon clamp belongs. It used to sit on the
+MATCHED direction, which is the one place it must never be — a light moved after
+the mapping is a light no longer at the matched direction.
+
+It is not hypothetical. The key's desert elevation is `asin(keyWorld · faceNormal)`,
+so diving into the cube's UNDERSIDE puts it about 46° below the horizon. At the
+cut that is CORRECT, because the ice tile is lit from behind there too. Rendered:
+the arrival opens at mean 78 and rises to 161 as the handover completes — it
+reads as a dawn, not as a bug.
+
+### The fallback rendered black, and only measuring it found that
+
+`?rig=0` is the A/B this whole change is judged on, and after the handover was
+added it rendered at value 0.00. `setBlend(0)` was switching off the desert's own
+lights — correct when there is a cloned rig taking over, fatal when those two
+lights ARE the rig. One guard.
+
+Worth naming as a class: **a path that used to work is not a path that still
+works.** The A/B lever is also the thing that proves the change, so a broken
+fallback would have taken the evidence with it.
+
+### The frames still looked different with every gate passing
+
+Reported by eye — "still different frames" — against hue 0.2 degrees, saturation
+0.02 apart, contrast 1.2 apart and texel density 0.975. Four gates green and a
+wrong picture. Everything in this section came out of taking that seriously
+instead of re-reading the numbers.
+
+**The metrics were all narrow, and none of them knew it.** The correlation fit
+compares lags 2-60 px of a 512 px crop, so it is blind to anything larger than
+an eighth of the frame. A fine-grain stdev was added and matched at 5%. Energy
+per band was added and matched at 5 / 8 / 1% — and every one of those bands
+stopped at 40 px. **Structure filling a third of the frame was measured by
+nothing at all**, which is exactly where the big crater shapes live.
+
+The report that settled it was not a number, it was the two frames with the
+shapes drawn on: small rims traced on the tile, one huge sweep traced on the
+desert. Roughly a 2x difference in the size of what the eye reads, under a scale
+metric reading 0.975.
+
+**Two hypotheses were tested and killed first**, and both are worth recording
+because both were plausible enough to have been "fixed" without proof:
+
+| suspect | how it was ruled out |
+|---|---|
+| UV handedness — a mirrored tangent frame inverting the normal map | all four flip combinations rendered and cropped 1:1 beside the tile: indistinguishable (`shots/uvflip-sheet.png`) |
+| mesh micro-relief the flat tile cannot have | grain band matched at 1-5% |
+
+### Same patch, not the same material
+
+The answer came from the person watching it: *take that exact position of the
+cube in the texture and start there.*
+
+The transition had been built on the fact that sand is stochastic — two
+different patches of one pack should be interchangeable. They are, to every
+statistic that can be computed: hue, saturation, contrast, autocorrelation shape,
+energy in every spatial band. **And none of those measure WHERE the shapes are.**
+Two patches can agree on every number and still obviously fail to line up,
+because what the eye matches across a cut is the arrangement, not the
+distribution.
+
+So the ground is now offset onto the tile's own texture coordinate. The tile's
+centre UV is read off the geometry — averaged over the vertices at exactly
+`side/2` along the face axis, which is the flat face at every tessellation —
+rather than re-derived from `applyWholeFaceUVs`, so there is no second copy of
+that projection to keep in step.
+
+| | different patch | **same patch** |
+|---|---|---|
+| texel density | 0.975 | **0.995** |
+| fit residual | 0.00053 | **0.00005** |
+| hue | 0.2 deg | **0.0 deg** |
+| fine / mid / coarse / broad | 5 / 8 / 1 / 2 % | **1 / 3 / 9 / 2 %** |
+
+A ten-fold drop in the residual is the tell: the fit is no longer matching two
+similar curves, it is matching one curve to itself.
+
+**The V sign is per FACE and cannot be assumed.** At the cut the camera is built
+as `x = uAxis`, `z = normal`, so screen +Y is `normal x uAxis` — and whether that
+lands on the face's own +V or on -V depends on which face it is. For +z it is
++V; for +y it is -V. The desert's V always runs down its screen, because its
+camera's +Y is world -Z. So the ground flips its V exactly when the tile's does
+not. Get it wrong and the incoming frame is the outgoing one MIRRORED, which no
+histogram, autocorrelation or band energy can see — a mirror changes none of
+them.
+
+### The dune field, and the two things that broke the cut on the way
+
+The terrain was seven radially symmetric bells inherited from a snow scene.
+**A dune is not symmetric**, and that is the whole read: wind drags grains up a
+long shallow windward slope of about 11 degrees, over a sharp brink, and drops
+them down a short slipface at the angle of repose, 32-34 degrees. A symmetric
+dome has none of those three things and reads as a hill however much noise is
+piled on it — the giveaway is that its lit side and its shaded side are the same
+shape.
+
+The height is therefore **not a free parameter**. Once the two angles are chosen,
+`wavelength = height/tan(repose) + height/tan(stoss)`, so height = wavelength /
+6.68. Choosing both independently is what produces sand standing at 45 degrees.
+
+Measured along the wind axis (`node tools/dune-section.mjs`):
+
+```
+  rising  177 m of run, mean 10.5 deg, steepest 27.4
+  falling  69 m of run, mean -20.1 deg, steepest -38.7
+  ASYMMETRY  falling is 1.91x as steep as rising, run ratio 2.57
+```
+
+Two things then broke the cut, and neither was the terrain being wrong:
+
+**The vista walked off the dense part of the mesh.** `findVista` maximised
+openness only, and with real dunes the most open spot was 45 m out on a flank.
+`buildGround` grades the mesh radially about the ORIGIN — vertices 3.9 cm apart
+there, 0.87 m apart at r = 45 — and the camera at the cut sees 0.87 m of ground.
+So the arrival landed inside a SINGLE QUAD: every scrap of geometric relief the
+tile was being matched against, gone. Texel density 0.735 against 0.985. It also
+passed a flatness gate, because one quad is perfectly flat — the flattest
+possible wrong answer. The mesh's grading silently assumed the arrival is at the
+centre; now the search says so.
+
+**Nothing cast a shadow.** A dune is read from its slipface shadow more than
+from its shape, and the field rendered as a flat tan sheet from above with the
+profile measured correct. The cloned rig still casts nothing — its frustum is
+sized for a 57 mm cube — but the desert's OWN sun does, and because that light's
+intensity is zero at the cut and only rises as the handover runs, its shadow
+fades in with it and cannot reach the join.
+
+### A diagnostic that parks the camera has to stop the loop parking it back
+
+`tools/dune-map.mjs` set the camera by hand and called `render()`. The render
+loop sets it back and repaints on the next frame, and a screenshot costs several
+frames, so which one it caught was luck — some views were the parked camera and
+some were the drift. `Portal.freeze` parks the camera without stopping the paint.
+
+Worth generalising: **a harness that drives a running loop is racing it.** Either
+stop the loop or give it the pose; do not write the pose and hope.
+
+### Still open
+
+- **The cut is a true match only from the sand tile.** From the other five it is
+  a dissolve through the same geometry: same dive, same arrival, and only the
+  instant of the join is a blend rather than an invisible seam. That is by
+  design — gating five sixths of the squares made the object feel broken.
+- **No cast shadow in the desert.** The cloned key's frustum is sized for a
+  57 mm object; over 260 m it would cover a patch and clamp its edge texel
+  across the rest. Dune self-shadowing would need its own frustum and would
+  bring peter-panning on a displaced plane with it.
+- **Edge wear is off on the desert ground and on at the tile.** It keys off
+  `fract(uv * 3)` — a tile edge on a cubelet, a grid line every metre out here.
+  It only touches the frame's outer border at the cut, and the measured crop is
+  the middle 360 px, so it is invisible to the numbers and faint on screen.
+- **The arrival must land at the origin.** The ground mesh is graded about the
+  centre, so moving the arrival needs the mesh re-centred with it rather than a
+  wider search. The pan is centred there so the two agree.
+- **The artifacts have not been rebuilt** since any of this. `docs/` and both
+  published artifacts still carry the pre-transition build.
+
+## Six worlds, one code path — and the desert deleted
+
+The cube is NAVIGATION. Six faces, six pages, and pressing a square lands on a
+page whose background is that square's material rendered in 3D. So the thing
+behind a tile is not a place you stand in — **it is the tile, continued.**
+
+That one sentence deleted more code than any change in this file's history:
+`terrain.ts` entirely, `DesertWorld`'s vista search, the Sahara sky, the horizon
+fog, the dune shadow frustum, three tools. What replaced them is `surface.ts`
+(a wall with a slight roll) and `env.ts` (an environment computed from the
+material), and both are shorter than what they replaced.
+
+**It also fixed the thing the desert could never fix.** A hand-built Sahara is a
+statement about sand, so five of the six squares opened onto a dissolve rather
+than a cut — snow to sand measured 164 degrees apart in hue. Now:
+
+| face | scale | shift | correlation | Δhue |
+|---|---|---|---|---|
+| grass | 1.00 | −12, 0 px | 0.824 | 0.0° |
+| lava | 1.00 | 36, −24 px | 0.894 | 1.3° |
+| snow | 1.00 | 0, 0 px | 0.926 | 0.2° |
+| ice | — | — | 0.082 | 0.7° |
+| sand | 1.00 | −16, 0 px | 0.965 | 0.0° |
+| brick | 1.00 | −16, 0 px | 0.984 | 0.0° |
+
+Five of six land on their own patch at exactly the right size. Ice is dealt with
+below and is not what it looks like.
+
+### Every number about a material comes from the material
+
+The rule the rebuild is under: **no number describing a material may be written
+in the world code.** The scale, the colour, the emission and the environment are
+all derived, and `pack.json` records where each one came from.
+
+`tools/acg-sizes.mjs` harvests all 2,009 ambientCG materials; 512 carry a real
+physical dimension. `tools/material-facts.mjs` pulls size, tags, category and
+creation method into each pack, computes the mean albedo with sharp, and fills a
+missing size from the per-category median of the 512.
+
+The result splits sharply, and the split is the interesting part:
+
+```
+Bricks097     150 mm   category-median (n=55)
+Grass001      140 mm   ambientCG, recorded
+Ground054     350 mm   ambientCG, recorded
+Ice003        900 mm   judged
+Lava004      1200 mm   judged
+Snow010A      700 mm   judged
+```
+
+Bricks has 55 sized samples because **brick is a manufactured unit with a known
+length**. Ice, Lava and Snow have ZERO across the entire catalogue — not an
+oversight, a property of the materials. A snowfield looks identical at 10 cm and
+at 10 m, so there is no size to record. Those three are judgements and are
+labelled `mmSource: "judged"` so a measured 350 and a judged 900 can never be
+mistaken for each other later.
+
+**Getting this wrong is what the desert's whole life was.** `Ground054` is shot
+at 350 mm and was mapped to 2.9 m — the photograph stretched **8.3x larger than
+life**. Sand grains rendered as 8 cm blobs and the normal map's fine relief
+became coarse hard bumps. No lighting or grading touches that, because it is the
+texture being the wrong size.
+
+### The environment is computed, not authored
+
+`env.ts` has no table mapping "lava" to a red sky. A table is authoring, and
+authoring six is authoring 2,854 the moment anyone opens the picker.
+
+| derived | from |
+|---|---|
+| backdrop hue | the albedo's hue, rotated 40% toward its complement — a surface photographs against a ground that is not its own colour |
+| backdrop value | inverse of the albedo's, so a pale material gets a dark surround and vice versa |
+| key intensity | solved from the albedo's luminance: a dark material needs more light to reach the same place on the tone curve |
+| fill balance | cold materials take more from the sky, warm ones more from bounce |
+| **emission** | **TAGS, and only tags** |
+
+That last one is the one a pixel average cannot do. Lava and red brick can have
+near-identical albedo, and nothing separates "this is lit" from "this IS a light"
+except the words `fire`, `lava`, `magma`, `ember`.
+
+The one thing NOT derived is exposure. It is set once, globally, for correctness
+— the rule already in this file. A per-material exposure would make each world
+look fine alone and make the six look like six different renderers.
+
+### The metric that has been lying all along
+
+The cut was judged by fitting the SHAPE of two autocorrelation curves. That
+metric has no notion of translation, so a patch at exactly the right size but
+shifted a few pixels comes back as a SCALE error.
+
+Lava measured **0.810** — a 19% magnification. Aligning the two frames directly,
+searching scale AND offset, says **scale 1.00, shift 36 px, correlation 0.894**:
+the same image, slightly offset. There was never a scale error.
+
+That cost an afternoon, because the complaint being investigated was literally
+"the shapes are the wrong size" and the metric agreed with it for the wrong
+reason. `cut-check` now reports the direct alignment as G1 and keeps the curve
+fit beside it, labelled as blind to translation.
+
+**Ice is the same lesson from the other side.** Its correlation is 0.082, which
+looks like total failure — and its four band energies match at 1%, 5%, 7% and
+7%, its hue at 0.7 degrees. Its rendered VALUE is 0.09: the frame is nearly
+black. There is no signal for a correlation to grab. A correlation coefficient
+on a near-black image is not a measurement of anything.
+
+### Two harness faults that produced confident wrong answers
+
+**A dead dev server made five different tests report identical results.**
+puppeteer threw ERR_CONNECTION_REFUSED, the tool exited, and everything
+downstream measured the PREVIOUS run's screenshots still sitting in `shots/`. So
+five different tile numbers returned byte-identical numbers and it looked like a
+finding — that the per-square patch was not working. It was working. `cut-check`
+now deletes its outputs before it starts, so a crash leaves no results rather
+than old ones.
+
+**The parallax measured as dead when it was being reset sixty times a second.**
+The render loop read `window.scrollY` unconditionally, so a page with no overflow
+reported 0 every frame and silently overwrote anything set from outside. Mean
+pixel difference between the top and the bottom of the page: 0.00. It now only
+drives the scroll when the document actually scrolls, and the same measurement
+reads **41.1**.
+
+That second one is a real defect and not only a test artefact: any page driving
+the background by hand — a demo, a scrollytelling library — would have been
+overwritten the same way.
+
+### Still open
+
+- **`?cam=back` shows visible tiling.** At 5.5x the distance there are 5.5x more
+  repeats in frame, and a 512 px pack repeats visibly. `hold` and `in` do not.
+- **v2's drag picks up one slow frame per phase** where it previously had none
+  (worst 96 ms). v1 — the shipping raster path — is clean, 0 of ~300 in all
+  three phases. Not isolated to a cause.
+- **Small residual shifts, 8 to 40 px**, on five of the six faces. The patch is
+  right and the size is right; the origin is a fraction of a texel out.
+- `U` and `V` mirror the surface live while a world is open, because a mirrored
+  patch is invisible to every statistic in this repo and only a person watching
+  it flip can settle the question.
+
 ## The harness
 
 ```bash
@@ -1252,6 +1679,13 @@ node tools/drag-cost.mjs        # drag, release and regrab, timed inside the pag
 ```
 
 ```bash
+node tools/acg-sizes.mjs        # harvest every ambientCG physical dimension
+node tools/material-facts.mjs   # size, tags, category, mean albedo -> pack.json
+node tools/cut-check.mjs world=ice tile9=3   # the cut, any face, any square
+node tools/face-cuts.mjs        # all six faces as pairs, on one sheet
+node tools/cam-modes.mjs sand   # the three camera behaviours side by side
+node tools/scroll-parallax.mjs  # does the background actually move?
+node tools/whole-trip.mjs       # dive and arrival, numbered 1-24
 node tools/catalog.mjs          # rebuild the 2,854-material index
 node tools/compare-packs.mjs    # pack preview vs. our render, side by side
 node tools/pick-test.mjs water 3   # drive the picker headless, end to end

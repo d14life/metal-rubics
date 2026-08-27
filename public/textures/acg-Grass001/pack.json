@@ -16,5 +16,32 @@
     "metalness": "textures/acg-Grass001/metalness.webp"
   },
   "bytes": 2185482,
-  "syntheticMetalness": true
+  "syntheticMetalness": true,
+  "depthMm": null,
+  "tags": [
+    "001",
+    "1",
+    "cover",
+    "dark",
+    "dense",
+    "fresh",
+    "garden",
+    "grass",
+    "grass001",
+    "green",
+    "ground",
+    "lawn",
+    "natural",
+    "park",
+    "short",
+    "soft"
+  ],
+  "creationMethod": "PBRProcedural",
+  "acgDescription": null,
+  "mmSource": "ambientcg",
+  "meanColor": [
+    68,
+    92,
+    40
+  ]
 }

@@ -16,5 +16,22 @@
     "metalness": "textures/acg-Ground054/metalness.webp"
   },
   "bytes": 1060914,
-  "syntheticMetalness": true
+  "syntheticMetalness": true,
+  "depthMm": null,
+  "tags": [
+    "54",
+    "beach",
+    "dirt",
+    "ground",
+    "mud",
+    "sand"
+  ],
+  "creationMethod": "PBRPhotogrammetry",
+  "acgDescription": null,
+  "mmSource": "ambientcg",
+  "meanColor": [
+    156,
+    139,
+    109
+  ]
 }

@@ -4,7 +4,7 @@
   "id": "Lava004",
   "name": "Lava 004",
   "category": "Lava",
-  "mm": null,
+  "mm": 1200,
   "link": "https://ambientcg.com/a/Lava004",
   "author": "ambientCG",
   "maps": {
@@ -17,5 +17,21 @@
   },
   "bytes": 647202,
   "syntheticMetalness": true,
-  "derivedAO": true
+  "derivedAO": true,
+  "depthMm": null,
+  "tags": [
+    "4",
+    "fire",
+    "lava",
+    "magma",
+    "vulcan"
+  ],
+  "creationMethod": "PBRProcedural",
+  "acgDescription": null,
+  "mmSource": "judged",
+  "meanColor": [
+    172,
+    69,
+    47
+  ]
 }

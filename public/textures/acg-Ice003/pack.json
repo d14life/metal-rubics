@@ -4,7 +4,7 @@
   "id": "Ice003",
   "name": "Ice 003",
   "category": "Ice",
-  "mm": null,
+  "mm": 900,
   "link": "https://ambientcg.com/a/Ice003",
   "author": "ambientCG",
   "maps": {
@@ -17,5 +17,23 @@
   },
   "bytes": 357954,
   "syntheticMetalness": true,
-  "derivedAO": true
+  "derivedAO": true,
+  "depthMm": null,
+  "tags": [
+    "3",
+    "frozen",
+    "green",
+    "ice",
+    "lake",
+    "shiny",
+    "water"
+  ],
+  "creationMethod": "PBRProcedural",
+  "acgDescription": null,
+  "mmSource": "judged",
+  "meanColor": [
+    73,
+    89,
+    89
+  ]
 }

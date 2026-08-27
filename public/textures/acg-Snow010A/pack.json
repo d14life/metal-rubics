@@ -4,7 +4,7 @@
   "id": "Snow010A",
   "name": "Snow 010 A",
   "category": "Snow",
-  "mm": null,
+  "mm": 700,
   "link": "https://ambientcg.com/a/Snow010A",
   "author": "ambientCG",
   "maps": {
@@ -16,5 +16,20 @@
     "metalness": "textures/acg-Snow010A/metalness.webp"
   },
   "bytes": 609270,
-  "syntheticMetalness": true
+  "syntheticMetalness": true,
+  "depthMm": null,
+  "tags": [
+    "10",
+    "clean",
+    "snow",
+    "white"
+  ],
+  "creationMethod": "PBRProcedural",
+  "acgDescription": null,
+  "mmSource": "judged",
+  "meanColor": [
+    223,
+    239,
+    252
+  ]
 }

@@ -4,7 +4,7 @@
   "id": "Bricks097",
   "name": "Bricks 097",
   "category": "Bricks",
-  "mm": null,
+  "mm": 150,
   "link": "https://ambientcg.com/a/Bricks097",
   "author": "ambientCG",
   "maps": {
@@ -16,5 +16,29 @@
     "metalness": "textures/acg-Bricks097/metalness.webp"
   },
   "bytes": 622328,
-  "syntheticMetalness": true
+  "syntheticMetalness": true,
+  "depthMm": null,
+  "tags": [
+    "97",
+    "brick",
+    "bricks",
+    "brown",
+    "damaged",
+    "dirty",
+    "factory",
+    "industrial",
+    "old",
+    "red",
+    "stone",
+    "stones",
+    "wall"
+  ],
+  "creationMethod": "PBRPhotogrammetry",
+  "acgDescription": null,
+  "mmSource": "category-median(n=55)",
+  "meanColor": [
+    133,
+    106,
+    84
+  ]
 }

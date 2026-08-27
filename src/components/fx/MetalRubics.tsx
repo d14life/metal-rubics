@@ -21,6 +21,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import type { PathTraceLayer } from "../../v2/PathTraceLayer"
 // Mandatory: without this every RectAreaLight renders pure black, silently.
 import { RectAreaLightUniformsLib } from "three/examples/jsm/lights/RectAreaLightUniformsLib.js"
+import { SAND_GLSL, SAND_RIPPLES_PER_UV, SAND_RIPPLE_HEIGHT } from "../../world/sand"
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js"
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js"
 import { BokehPass } from "three/examples/jsm/postprocessing/BokehPass.js"
@@ -646,7 +647,7 @@ type AnimatedMaps = { maps: THREE.Texture[]; v: [number, number] }
  * tools/build-artifact.mjs injects a map of the same paths to data: URIs and
  * this hands them back instead. One indirection, no branching anywhere else.
  */
-function assetUrl(p: string): string {
+export function assetUrl(p: string): string {
     const map = (globalThis as { __ASSETS?: Record<string, string> }).__ASSETS
     return map?.[p] ?? p
 }
@@ -667,7 +668,26 @@ const POM_GLSL = /* glsl */ `
 uniform sampler2D uHeight;
 uniform float uPomScale;
 uniform float uPomShadow;
+uniform float uPomNear;
+uniform float uPomFar;
 uniform vec3 uSunView;
+
+/**
+ * How much parallax this pixel deserves, 0 to 1.
+ *
+ * The footprint of one pixel in UV. Below uPomNear the texture is magnified
+ * and the march has real texels to walk through; above uPomFar it is minified
+ * and every step lands somewhere unrelated, so the march returns noise that
+ * crawls as the camera moves.
+ *
+ * max of the two derivatives rather than the average, because a grazing view
+ * is ANISOTROPIC — one axis can be fine while the other is hopeless, and it is
+ * the hopeless one that produces the smear.
+ */
+float pomFade(vec2 baseUv) {
+  float fp = max(length(dFdx(baseUv)), length(dFdy(baseUv)));
+  return 1.0 - smoothstep(uPomNear, uPomFar, fp);
+}
 
 // Fixed, and it has to be a compile-time constant.
 //
@@ -694,7 +714,11 @@ uniform vec3 uSunView;
  * does not exist.
  */
 vec3 pomSample(vec2 baseUv, vec3 viewPos, vec3 nrm) {
-  if (uPomScale <= 0.0) return vec3(baseUv, 1.0);
+  float fade = pomFade(baseUv);
+  if (uPomScale <= 0.0 || fade <= 0.001) return vec3(baseUv, 1.0);
+  // Faded rather than switched: a hard cutoff puts a visible ring on the ground
+  // at whatever distance it fires, which trades a smear for a horizon line.
+  float pomDepth = uPomScale * fade;
 
   // Tangent frame from screen-space derivatives: no tangent attribute needed,
   // and it stays correct under the whole-face UV mapping.
@@ -722,12 +746,12 @@ vec3 pomSample(vec2 baseUv, vec3 viewPos, vec3 nrm) {
   // finite at every angle instead, so the depth is simply always there.
   float denom = max(abs(V.z), 0.35);
   vec2 dir = V.xy / denom;
-  float travel = length(dir) * uPomScale;
-  float cap = uPomScale * 2.5;
+  float travel = length(dir) * pomDepth;
+  float cap = pomDepth * 2.5;
   if (travel > cap) dir *= cap / travel;
 
   float layerDepth = 1.0 / float(POM_STEPS);
-  vec2 deltaUv = dir * uPomScale * layerDepth;
+  vec2 deltaUv = dir * pomDepth * layerDepth;
 
   float depth = 0.0;
   vec2 uv = baseUv;
@@ -775,12 +799,12 @@ vec3 pomSample(vec2 baseUv, vec3 viewPos, vec3 nrm) {
       shadow = 1.0;
     } else {
       vec2 sDir = L.xy / max(L.z, 0.35);
-      float sTravel = length(sDir) * uPomScale;
-      float sCap = uPomScale * 2.5;
+      float sTravel = length(sDir) * pomDepth;
+      float sCap = pomDepth * 2.5;
       if (sTravel > sCap) sDir *= sCap / sTravel;
 
       float sStep = hitDepth / float(POM_SHADOW_STEPS);
-      vec2 sDelta = sDir * uPomScale / float(POM_SHADOW_STEPS);
+      vec2 sDelta = sDir * pomDepth / float(POM_SHADOW_STEPS);
       vec2 sUv = hitUv;
       float sDepth = hitDepth;
       float blocked = 0.0;
@@ -820,7 +844,14 @@ vec3 pomSample(vec2 baseUv, vec3 viewPos, vec3 nrm) {
  * library preview. Here saturation is restored about luma, then contrast, then
  * exposure, so brightening can never cost hue.
  */
-function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.Texture | null) {
+/** A URL override, so every sand parameter is a sweep rather than an edit. */
+function qsNum(key: string, fallback: number) {
+    if (typeof location === "undefined") return fallback
+    const v = new URLSearchParams(location.search).get(key)
+    return v === null || v === "" || Number.isNaN(Number(v)) ? fallback : Number(v)
+}
+
+export function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.Texture | null) {
     const u = {
         uSat: { value: set.sat },
         uGain: { value: set.gain },
@@ -835,6 +866,95 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
         uLodBias: { value: LOD_BIAS },
         uWear: { value: EDGE_WEAR },
         uPomLayers: { value: 48 },
+        /*
+         * Where the parallax march stops being worth marching.
+         *
+         * Reported as "look how laggy that looks, remove this, only use in the
+         * cube" against the desert ground, and the diagnosis is exactly right
+         * without being quite the whole answer. POM is built for a surface seen
+         * roughly face-on with its texture MAGNIFIED — a 57 mm tile at 741 mm.
+         * A 260 m ground plane is the opposite case: by ten metres out the
+         * texture is minified and the view is grazing, so each of the 16 steps
+         * lands in a different texel and the march returns noise. That is the
+         * crawling smear.
+         *
+         * So it is faded rather than deleted, and the fade is on the PIXEL'S UV
+         * FOOTPRINT — the quantity that actually decides it. While a texel is
+         * larger than a pixel the march has something to march through; once it
+         * is smaller there is nothing there but aliasing.
+         *
+         * Measured footprints, UV per pixel:
+         *
+         *   desert at the cut, 3.9 m up, face-on     0.0003
+         *   cube at the shipping camera              0.0013
+         *   desert ground ~20 m out, grazing         0.01+
+         *
+         * The first band tried was 0.0035 to 0.011 — the smallest values that
+         * still cleared the cut and the cube — and it was too aggressive by a
+         * long way. It starts fading at about 5 m, and from a 2.4 m eye height
+         * the NEAREST visible ground is already 8 m away, so every pixel of
+         * ground in the frame had its detail switched off.
+         *
+         * That produced the fault that survived three rounds of camera work:
+         * smooth featureless ground carries no size reference, no size reference
+         * reads as distance, and distance reads as ALTITUDE. The desert kept
+         * looking like it was seen from the air while the camera was measurably
+         * at head height, because the one cue that says "you are standing on
+         * this" had been removed to fix a different problem.
+         *
+         * 0.030 to 0.090 keeps the parallax out to roughly 15 m and drops it by
+         * 30, which leaves visible ripples in the near field and still kills the
+         * crawl where it lives — at grazing angles a long way out. Swept and
+         * looked at: `shots/pomfade-sweep.png`.
+         *
+         * The cut cannot be touched by any of this: at the join the footprint is
+         * two orders of magnitude below the near edge.
+         */
+        uPomNear: { value: qsNum("pomnear", 0.030) },
+        uPomFar: { value: qsNum("pomfar", 0.090) },
+        /*
+         * Procedural sand, on for the sand pack and off for the other five.
+         *
+         * It is a per-material switch rather than a separate shader because the
+         * transition requires the cube's tile and the desert's ground to be
+         * pixel-identical at the cut, and two shaders that are meant to agree
+         * are two shaders that will eventually not. `?psand=0` returns the
+         * photographic pack, which is the A/B this replacement is judged on.
+         */
+        /*
+         * OFF by default. Built, measured, and rejected on looks.
+         *
+         * The procedural sand in src/world/sand.ts is correct on every number:
+         * it holds the cut at texel density 0.980 and hue 0.5 degrees, it is
+         * sharp at any magnification instead of a 512 px photo enlarged 4.7x,
+         * it never tiles, and it costs nothing measurable. It still looks worse
+         * than the photograph, and looking worse is the only test that counts.
+         *
+         * Worth naming as a class of mistake, because every number said go: a
+         * material can be more correct and less convincing at the same time. A
+         * photograph carries a thousand small irregularities nobody would think
+         * to write down, and four octaves of value noise carries none of them,
+         * so it reads as REGULAR in a way the eye names instantly and no
+         * statistic here flagged.
+         *
+         * `?psand=1` brings it back. Kept rather than deleted because the
+         * research in that file is sound and the failure was in the execution.
+         */
+        uSand: { value: set.slug === "acg-Ground054" && qsNum("psand", 0) > 0 ? 1 : 0 },
+        // Ripple crests run PERPENDICULAR to this.
+        uSandWind: { value: new THREE.Vector2(0.87, 0.49).normalize() },
+        uSandRipples: { value: qsNum("ripples", SAND_RIPPLES_PER_UV) },
+        uSandRippleH: { value: qsNum("rippleh", SAND_RIPPLE_HEIGHT) },
+        uSandGrain: { value: qsNum("sgrain", 0.030) },
+        uSandGlitter: { value: qsNum("glitter", 0.30) },
+        uSandSheen: { value: qsNum("sheen", 0.30) },
+        uSandRim: { value: qsNum("srim", 0.22) },
+        // Pale quartz and the darker heavy minerals scattered through it.
+        uSandPale: { value: new THREE.Color(0xe0c79c).convertSRGBToLinear() },
+        uSandDark: { value: new THREE.Color(0xc0a47c).convertSRGBToLinear() },
+        uSandSpecCol: { value: new THREE.Color(0xfff0d6).convertSRGBToLinear() },
+        /** World up in VIEW space, or zero for "this surface is the ground". */
+        uSandUp: { value: new THREE.Vector3(0, 0, 0) },
     }
     m.userData.grade = u
     m.onBeforeCompile = (shader) => {
@@ -850,6 +970,7 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
              uniform float uLodBias;
              uniform float uWear;
              ${POM_GLSL}
+             ${SAND_GLSL}
              void main() {`
         )
 
@@ -957,6 +1078,63 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
              }`
         )
 
+        /*
+         * 2b. Procedural sand, replacing the sampled maps rather than grading
+         *     them. See src/world/sand.ts for what the layers are and why.
+         *
+         *     The ORDER of these four is load-bearing and none of it is
+         *     obvious:
+         *
+         *     - the albedo goes in before `roughnessmap_fragment`, which is
+         *       after `map_fragment` and after the grade block above it, so the
+         *       procedural colour is the final say rather than something the
+         *       pack's grade then re-tints;
+         *     - the roughness goes in before `normal_fragment_begin`, the first
+         *       marker at which `roughnessFactor` exists;
+         *     - the normal is injected against the SAME marker the specular-AA
+         *       block above used, which lands it BETWEEN the chunk and that
+         *       block — so spec-AA measures the derivative of the procedural
+         *       normal, which is the one that actually has grain in it. Put it
+         *       after and the anti-aliasing is computed for a normal nothing is
+         *       shaded with.
+         *     - the specular layers go in before `opaque_fragment`, the last
+         *       point at which `outgoingLight` is still writable.
+         */
+        shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <roughnessmap_fragment>",
+            `if (uSand > 0.5) {
+               float sm = sandSlipface(normalize(vNormal));
+               diffuseColor.rgb = sandAlbedo(pomUv, sandHeight(pomUv, sm));
+             }
+             #include <roughnessmap_fragment>`
+        )
+        shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <normal_fragment_begin>",
+            `#include <normal_fragment_begin>
+             if (uSand > 0.5) {
+               // Dry sand is matte. The sheen belongs in the specular layers,
+               // not in a low roughness — a glossy dielectric reads as wet.
+               roughnessFactor = 0.82;
+             }`
+        )
+        shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <normal_fragment_maps>",
+            `#include <normal_fragment_maps>
+             if (uSand > 0.5) {
+               float sm = sandSlipface(normalize(vNormal));
+               normal = normalize(sandTBN(normalize(vNormal), -vViewPosition, pomUv)
+                                  * sandNormal(pomUv, sm));
+             }`
+        )
+        shader.fragmentShader = shader.fragmentShader.replace(
+            "#include <opaque_fragment>",
+            `if (uSand > 0.5) {
+               outgoingLight += sandSpecular(normal, normalize(vViewPosition),
+                                             normalize(uSunView), pomUv);
+             }
+             #include <opaque_fragment>`
+        )
+
         // 3. Includes must be expanded BEFORE any varying is rewritten.
         //
         //    onBeforeCompile hands the shader over before three.js resolves its
@@ -990,7 +1168,7 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
             // stage, which is the cheapest possible fix. The aliasing it would
             // normally cost is already handled by the specular AA above.
             .replace(/texture2D\(\s*(\w+)\s*,\s*pomUv\s*\)/g,
-                     "texture2D( $1, pomUv, uLodBias )")
+                     "texture2D( $1, pomUv, pomLod )")
 
         shader.fragmentShader =
             head +
@@ -998,6 +1176,25 @@ function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height: THREE.
                vec3 pomHit = pomSample(vMapUv, -vViewPosition, normalize(vNormal));
                vec2 pomUv = pomHit.xy;
                float pomShade = pomHit.z;
+               /*
+                * The sharpening bias fades with the same footprint the parallax
+                * does, and for the same reason.
+                *
+                * uLodBias is -1.5 — roughly the mip that would be chosen at
+                * twice the resolution — and it exists because trilinear
+                * filtering was averaging grass blades and snow crystals into
+                * flat colour on a MAGNIFIED texture. Carried onto a 260 m
+                * ground plane seen at a grazing angle it does the opposite job:
+                * the correct mip is already too sharp there, and biasing it
+                * sharper still undersamples and turns the whole foreground to
+                * crawling static.
+                *
+                * Removing the parallax alone did not fix it, which is what
+                * pointed here: two separate magnification-era tricks were both
+                * being applied to a minified surface, and each was producing
+                * its own half of the same speckle.
+                */
+               float pomLod = uLodBias * pomFade(vMapUv);
              ` +
             body
     }
@@ -1528,6 +1725,10 @@ type Config = {
     pixelRatio?: number
     /** Total raster pixels allowed per frame. 0 disables the budget. */
     pixelBudget?: number
+    /** `sand` enters that face's world on load, for measuring the cut. */
+    world?: string
+    /** Which of the nine squares of that face to enter, 0..8. Harness only. */
+    tile9?: number
     segments?: number
     /** Global multiplier on every face's displacement, for sweeping it. */
     disp?: number
@@ -1607,13 +1808,38 @@ class MetallicCubeScene {
     private gtao: GTAOPass | null = null
     private bloom: UnrealBloomPass | null = null
     private studio: THREE.Object3D[] = []
+    /** Every light that lights this scene, for anything that has to match it. */
+    private rig: THREE.Light[] = []
     private animated: AnimatedMaps[] = []
     private sun: THREE.DirectionalLight | null = null
     private ground: THREE.Mesh | null = null
     private contact: THREE.Mesh | null = null
     private composer: EffectComposer | null = null
     private bokeh: BokehPass | null = null
+
+    /**
+     * Where the lens is focused, in cube units.
+     *
+     * Wrapped because `BokehPass.uniforms` is typed as `{}` upstream, so every
+     * call site would otherwise need its own cast — and a cast repeated in two
+     * places is a cast that will be got wrong in a third.
+     */
+    private setFocus(distance: number) {
+        if (!this.bokeh) return
+        ;(this.bokeh.uniforms as Record<string, { value: number }>).focus.value = distance
+    }
     private tracer: PathTraceLayer | null = null
+    /** The trip into a face's world. Loaded only when one is entered. */
+    private portal: import("../../world/portal").Portal | null = null
+    private portalPending = false
+    private autoEntered = false
+    /** Set whenever the harness handles need rebuilding. See the debug block. */
+    private handlesDirty = true
+    /** Cubelet face width in cube units, kept from build() for picking. */
+    private cubieSide = 2 / 3
+    private raycaster = new THREE.Raycaster()
+    /** Where and when the pointer went down, to tell a click from a drag. */
+    private downAt = { x: 0, y: 0, t: 0, moved: 0 }
     /** Last frame's pose, so ANY movement invalidates the accumulation. */
     private lastPose: number[] = []
     private tracing = false
@@ -1905,6 +2131,7 @@ class MetallicCubeScene {
         const grid = clampGrid(this.cfg.cubeGrid)
         const gap = Math.max(0, Math.min(20, Math.round(this.cfg.gap)))
         const side = (2 / grid) * (1 - gap / 100)
+        this.cubieSide = side
         const radius = side * ROUND_SHARE
         const material = this.material()
 
@@ -1986,6 +2213,7 @@ class MetallicCubeScene {
         this.applyStickers()
         this.applyFaceUVs()
         this.stopTurn()
+        this.handlesDirty = true
     }
 
     /**
@@ -2196,6 +2424,13 @@ sun.shadow.mapSize.set(2048, 2048)
         const bounce = new THREE.HemisphereLight(0x8fa6b4, FLOOR_COLOR, 0.9 * (cfg.bounceOn ?? 1))
 
         this.studio = [sun, rim, kicker, fill]
+        // The rig as a whole, INCLUDING the bounce, because whatever is cloned
+        // into another scene has to be everything that lights this one. The
+        // hemisphere is not a shaping light and is easy to forget for that
+        // reason — it is also 0.9 of cool sky over every upward-facing surface,
+        // which is a measurable share of why the sand tile reads as grey-tan
+        // rather than gold. See `MaterialWorld.placeRig`.
+        this.rig = [sun, rim, kicker, fill, bounce]
         this.scene.add(rim, kicker, fill, bounce)
 
         // The shadow catcher. ShadowMaterial draws nothing but the shadow, so
@@ -2289,6 +2524,250 @@ sun.shadow.mapSize.set(2048, 2048)
         this.key.intensity = 1.35 * SHADING
     }
 
+    /**
+     * Which tile is under this pixel?
+     *
+     * Raycast against the real cubelets rather than solving analytically. The
+     * cube tumbles, layers turn, and pieces are re-parented to a pivot mid-turn
+     * — every one of those breaks a closed-form answer, and none of them touch
+     * a raycast, which reads the same world matrices the renderer just drew
+     * from. It also costs nothing: 26 rounded boxes, once, on a click.
+     */
+    /**
+     * The texture coordinate at the CENTRE of a tile's flat face, and which way
+     * its V axis runs on screen at the cut.
+     *
+     * Read off the geometry rather than re-derived from `applyWholeFaceUVs`. A
+     * second copy of that projection is a second thing to keep in step, and this
+     * one only has to be right at one point.
+     *
+     * The flat face is exactly the region at `side/2` along the face axis — the
+     * chamfer curves away from it — so averaging the UVs of those vertices is
+     * the tile's centre, at every tessellation.
+     *
+     * The V SIGN is the part that cannot be assumed. At the cut the camera is
+     * built as x = uAxis, z = normal, so screen +Y is `normal x uAxis`. Whether
+     * that lands on the face's own +V or on -V depends on the face: for +z it is
+     * +V, for +y it is -V. The desert's V always runs down the screen there
+     * (its camera's +Y is world -Z), so the ground has to flip its V exactly
+     * when the tile's does not. Get this wrong and the incoming frame is the
+     * outgoing one MIRRORED — which no histogram, autocorrelation or band
+     * energy can see, because a mirror changes none of them.
+     */
+    private faceUvFrame(mesh: THREE.Mesh, face: number) {
+        const geo = mesh.geometry as THREE.BufferGeometry
+        const pos = geo.getAttribute("position")
+        const uvAttr = geo.getAttribute("uv")
+        const ax = FACE_AXIS[face]
+        const [uAxisIndex, uSign, vAxisIndex, vSign] = FACE_UV_AXES[face]
+
+        const n = new THREE.Vector3(ax[0], ax[1], ax[2])
+        const uVec = new THREE.Vector3().setComponent(uAxisIndex, uSign)
+        const vVec = new THREE.Vector3().setComponent(vAxisIndex, vSign)
+        const screenY = new THREE.Vector3().crossVectors(n, uVec)
+        const vOnScreen = Math.sign(screenY.dot(vVec)) || 1
+
+        const uv = new THREE.Vector2(0.5, 0.5)
+        if (pos && uvAttr) {
+            const half = this.cubieSide / 2
+            const eps = this.cubieSide * 0.004
+            let su = 0, sv = 0, count = 0
+            for (let i = 0; i < pos.count; i++) {
+                const d = pos.getX(i) * ax[0] + pos.getY(i) * ax[1] + pos.getZ(i) * ax[2]
+                if (d >= half - eps) { su += uvAttr.getX(i); sv += uvAttr.getY(i); count++ }
+            }
+            if (count) uv.set(su / count, sv / count)
+        }
+        /*
+         * The surface's V runs UP its screen — its camera's +Y is world +Y,
+         * because a wall needs no rotation to face the viewer. The desert's ran
+         * DOWN, because a floor had to be looked at from above and its camera's
+         * +Y was world -Z. So the sign that was right for the desert is exactly
+         * wrong for a wall, and it is derived rather than carried over.
+         */
+        return { uv, groundVSign: vOnScreen }
+    }
+
+    pickTile(clientX: number, clientY: number): import("../../world/portal").TilePick | null {
+        const rect = this.renderer.domElement.getBoundingClientRect()
+        if (!rect.width || !rect.height) return null
+        const ndc = new THREE.Vector2(
+            ((clientX - rect.left) / rect.width) * 2 - 1,
+            -((clientY - rect.top) / rect.height) * 2 + 1
+        )
+        this.raycaster.setFromCamera(ndc, this.camera)
+        const hits = this.raycaster.intersectObjects(this.cubies, false)
+        const hit = hits[0]
+        if (!hit || !hit.face) return null
+        const mesh = hit.object as THREE.Mesh
+
+        // The hit normal is in the cubelet's own space. Snap it to whichever of
+        // the six axes it is closest to: the boxes are CHAMFERED, so a click
+        // near an edge lands on a bevel whose normal points between two faces,
+        // and taking it literally would fly the camera into a corner.
+        const local = hit.face.normal
+        let face = 0
+        let best = -Infinity
+        for (let f = 0; f < 6; f++) {
+            const a = FACE_AXIS[f]
+            const d = local.x * a[0] + local.y * a[1] + local.z * a[2]
+            if (d > best) { best = d; face = f }
+        }
+
+        // Only faces that started on the outside carry a world. The rest are the
+        // cube's own dark plastic, and diving into one would be diving into the
+        // inside of the object.
+        const outer = (mesh.userData.outer as boolean[] | undefined) ?? []
+        if (!outer[face]) return null
+
+        const axis = FACE_AXIS[face]
+        const normal = new THREE.Vector3(axis[0], axis[1], axis[2])
+        // Centre of THIS tile's outer surface, in the cubelet's space, then out
+        // to the world through the matrix the renderer itself used.
+        const centre = normal.clone().multiplyScalar(this.cubieSide / 2)
+        mesh.updateMatrixWorld(true)
+        const point = centre.applyMatrix4(mesh.matrixWorld)
+        normal.transformDirection(mesh.matrixWorld).normalize()
+
+        const [uAxisIndex, uSign] = FACE_UV_AXES[face]
+        const u = new THREE.Vector3()
+        u.setComponent(uAxisIndex, uSign)
+        u.transformDirection(mesh.matrixWorld).normalize()
+
+        const frame = this.faceUvFrame(mesh, face)
+        return { point, normal, uAxis: u, size: this.cubieSide, face, ...frame }
+    }
+
+    /**
+     * Enter the world behind a square — ANY square.
+     *
+     * This was gated to the sand face, on the reasoning that a door onto nothing
+     * is worse than a wall. That was the wrong call for this object: every tile
+     * looks equally pressable, so gating five sixths of them makes the thing
+     * feel broken rather than restrained. One world, reachable from anywhere.
+     *
+     * The consequence is honest and worth stating: the cut is a true MATCH cut
+     * only from a sand tile, where the outgoing and incoming images are the same
+     * material. From lava or snow it is a dissolve through the same geometry —
+     * the dive is identical, the arrival is identical, and only the instant of
+     * the join is a blend rather than an invisible seam.
+     */
+    private enterWorld(pick: import("../../world/portal").TilePick) {
+        if (this.portal?.active || this.portalPending) return
+        const set = this.cfg.faceSets?.[pick.face]
+        if (!set) return
+        this.portalPending = true
+        void Promise.all([
+            import("../../world/portal"),
+            /*
+             * The material's own facts, fetched from its pack.json.
+             *
+             * Everything the destination world needs to know about a material
+             * comes from here — its real-world size, its mean colour, its tags —
+             * and pack.json records where each of those came from. Nothing about
+             * any specific material is written into the world code, which is
+             * what makes it work for a material nobody has looked at yet.
+             */
+            fetch(assetUrl(`textures/${set.slug}/pack.json`)).then((r) => r.json()).catch(() => null),
+        ]).then(([{ Portal }, pack]) => {
+            this.portalPending = false
+            if (this.disposed) return
+            const mean = (pack?.meanColor as number[] | undefined) ?? [140, 130, 115]
+            const facts = {
+                slug: set.slug,
+                // mm -> metres. If a pack somehow has no size the fallback is
+                // visible in the console rather than silently plausible.
+                repeatMetres: (pack?.mm ?? 350) / 1000,
+                albedo: new THREE.Color(mean[0] / 255, mean[1] / 255, mean[2] / 255).convertSRGBToLinear(),
+                tags: (pack?.tags as string[] | undefined) ?? [],
+                category: (pack?.category as string | undefined) ?? null,
+            }
+            if (!pack?.mm) console.warn(`[world] ${set.slug} has no recorded size; falling back to 350 mm`)
+            this.portal = new Portal(this.renderer, this.camera)
+            this.portal.enter(pick, Math.max(1, this.width) / Math.max(1, this.height), {
+                // The light OBJECTS, so there is one rig and not two lists of
+                // numbers free to drift. `MaterialWorld.placeRig` clones and
+                // re-aims them; nothing here is copied by value.
+                lights: this.rig,
+                environment: this.scene.environment,
+                environmentIntensity: this.scene.environmentIntensity,
+                environmentRotation: this.scene.environmentRotation,
+            }, facts, set)
+            if (typeof window !== "undefined") (window as any).__portal = this.portal
+        }).catch((err) => {
+            /*
+             * A rejected entry must not leave the cube unclickable.
+             *
+             * `portalPending` is the guard that stops a second click while the
+             * first is still loading, and it was only ever cleared on the happy
+             * path. One failed dynamic import or one 404 on a pack.json and it
+             * stays true for the rest of the session — every subsequent press
+             * silently does nothing, with no error on screen. Reported as "it
+             * is not letting me press".
+             */
+            this.portalPending = false
+            console.error("[world] could not enter", err)
+        })
+    }
+
+    /**
+     * Enter a face's world without a pointer, by picking its CENTRE tile.
+     *
+     * The harness cannot click: a synthetic click has to land on a pixel, and
+     * which pixel a tile occupies depends on the pose, which is the thing being
+     * varied. Selecting the piece by its position on the cube instead makes the
+     * entry reproducible frame for frame, which is what a filmstrip of the cut
+     * needs.
+     */
+    enterWorldByFace(face: number, tile = 4) {
+        const axis = FACE_AXIS[face]
+        /*
+         * WHICH of the nine squares, not just the middle one.
+         *
+         * The UVs span the whole face, so each square carries a different ninth
+         * of the material — that is the design, and it is what makes a layer
+         * turn tear the image apart the way a real cube's stickers do. It also
+         * means "the world behind a square" is a different patch for every
+         * square, and a harness that can only ever enter the centre one is a
+         * harness that cannot see a per-square fault.
+         *
+         * `tile` is 0..8 in reading order across the face.
+         */
+        const [uAxisIdx, uSgn, vAxisIdx, vSgn] = FACE_UV_AXES[face]
+        const col = (tile % 3) - 1
+        const row = 1 - Math.floor(tile / 3)
+        const step = 2 / 3
+        const want = new THREE.Vector3(axis[0], axis[1], axis[2]).multiplyScalar(2 / 3)
+        want.setComponent(uAxisIdx, want.getComponent(uAxisIdx) + col * uSgn * step)
+        want.setComponent(vAxisIdx, want.getComponent(vAxisIdx) + row * vSgn * step)
+        let best: THREE.Mesh | null = null
+        let bestD = Infinity
+        for (const mesh of this.cubies) {
+            const d = mesh.position.distanceToSquared(want)
+            if (d < bestD) { bestD = d; best = mesh }
+        }
+        if (!best) return
+        best.updateMatrixWorld(true)
+        const normal = new THREE.Vector3(axis[0], axis[1], axis[2])
+        const point = normal.clone().multiplyScalar(this.cubieSide / 2).applyMatrix4(best.matrixWorld)
+        normal.transformDirection(best.matrixWorld).normalize()
+        const [uAxisIndex, uSign] = FACE_UV_AXES[face]
+        const u = new THREE.Vector3()
+        u.setComponent(uAxisIndex, uSign)
+        u.transformDirection(best.matrixWorld).normalize()
+        this.enterWorld({ point, normal, uAxis: u, size: this.cubieSide, face, ...this.faceUvFrame(best, face) })
+    }
+
+    /** Back out of a world, and put the camera where it was. */
+    leaveWorld() {
+        this.portal?.leave()
+        this.portal = null
+        // The focus was pulled onto the tile on the way down; put it back on the
+        // subject, or the cube returns soft.
+        this.setFocus(this.cfg.cameraDistance ?? CAMERA_DISTANCE_UNITS)
+        this.updateCamera()
+    }
+
     private bindEvents() {
         const el = this.renderer.domElement
 
@@ -2296,6 +2775,7 @@ sun.shadow.mapSize.set(2048, 2048)
             this.isDragging = true
             this.lastMouseX = e.clientX
             this.lastMouseY = e.clientY
+            this.downAt = { x: e.clientX, y: e.clientY, t: performance.now(), moved: 0 }
             el.style.cursor = "grabbing"
         }
         const onPointerMove = (e: PointerEvent) => {
@@ -2307,22 +2787,62 @@ sun.shadow.mapSize.set(2048, 2048)
             const sens = (this.cfg.dragSensitivity ?? 3) * 0.008
             this.ay += dx * sens
             this.ax += dy * sens
+            this.downAt.moved += Math.abs(dx) + Math.abs(dy)
         }
-        const onPointerUp = () => {
+        const onPointerUp = (e?: PointerEvent) => {
+            const wasDragging = this.isDragging
             this.isDragging = false
             el.style.cursor = "grab"
+            if (!wasDragging || !e) return
+
+            // A click, not the end of a drag.
+            //
+            // Both gestures end with the button coming up in the same place, so
+            // the only thing that separates them is how far the pointer went and
+            // how long it took. Without this every release of a drag opened a
+            // world, which is infuriating in a way that reads as the page being
+            // broken rather than as a threshold being wrong.
+            const far = this.downAt.moved > 6
+            const slow = performance.now() - this.downAt.t > 450
+            if (far || slow) return
+
+            if (this.portal?.active) { this.leaveWorld(); return }
+            const pick = this.pickTile(e.clientX, e.clientY)
+            if (pick) this.enterWorld(pick)
         }
 
         el.addEventListener("pointerdown", onPointerDown)
         window.addEventListener("pointermove", onPointerMove)
         window.addEventListener("pointerup", onPointerUp)
-        el.addEventListener("pointerleave", onPointerUp)
+        el.addEventListener("pointerleave", () => onPointerUp())
+
+        // Escape is the way out of anywhere. Bound here rather than in React so
+        // it works in the self-contained build, which mounts no key handlers.
+        const onKey = (ev: KeyboardEvent) => {
+            if (ev.key === "Escape" && this.portal?.active) this.leaveWorld()
+            /*
+             * Live handedness controls, active only inside a world.
+             *
+             * U and V mirror the surface. They exist because a mirrored texture
+             * is invisible to every measurement in this repo — same histogram,
+             * same autocorrelation, same energy in every band — so the only
+             * instrument that can settle it is a person, and a person needs to
+             * be able to toggle it and watch.
+             */
+            if (this.portal?.active && (ev.key === "u" || ev.key === "U")) {
+                console.log("[world] uv signs", this.portal.flipU())
+            }
+            if (this.portal?.active && (ev.key === "v" || ev.key === "V")) {
+                console.log("[world] uv signs", this.portal.flipV())
+            }
+        }
+        window.addEventListener("keydown", onKey)
 
         this.disposeEvents = () => {
             el.removeEventListener("pointerdown", onPointerDown)
             window.removeEventListener("pointermove", onPointerMove)
             window.removeEventListener("pointerup", onPointerUp)
-            el.removeEventListener("pointerleave", onPointerUp)
+            window.removeEventListener("keydown", onKey)
         }
     }
 
@@ -2581,7 +3101,14 @@ sun.shadow.mapSize.set(2048, 2048)
             toneMapping: "AgX",
             studioLights: this.studio.length,
         }
-        if (typeof window !== "undefined") (window as any).__cubeStats = this.stats
+        if (typeof window !== "undefined") {
+            ;(window as any).__cubeStats = this.stats
+            // The scene itself, so a probe can read the GEOMETRY rather than be
+            // told about it. Every "by construction" claim in the transition is
+            // a claim about UVs, and none of them had ever been checked against
+            // the actual attribute.
+            ;(window as any).__rubics = this
+        }
     }
 
     private stopTurn() {
@@ -2713,7 +3240,29 @@ sun.shadow.mapSize.set(2048, 2048)
             }
         }
 
-        if (!this.isDragging && !this.cfg.freeze) {
+        /*
+         * Hold the cube absolutely still for the whole trip, not just the dive.
+         *
+         * The camera flies to where the picked tile IS, and the cube's idle
+         * tumble keeps turning underneath it — so by the time the camera
+         * arrives, the tile has rotated away and the frame is the inside of the
+         * object. Measured as six consecutive frames at value 0.01: black.
+         *
+         * This was gated on `phase === "diving"` and had to widen to the whole
+         * portal, because the camera now STAYS on the tile and uses it as the
+         * page background. The drift resumed the moment the dive ended, so the
+         * tile slid out from under a parked camera and the cube's own black gap
+         * walked into frame — and by a different amount on every run, which is
+         * what gave it away: a framing fault that is not reproducible is not a
+         * framing fault, it is something still moving.
+         *
+         * It is also the right cinematic answer. A viewer who pressed one square
+         * is looking at that square; having it drift is the visual equivalent of
+         * the floor moving.
+         */
+        const inWorld = !!this.portal?.active
+
+        if (!this.isDragging && !this.cfg.freeze && !inWorld) {
             // Tip from square-on-the-floor into a three-quarter view as it
             // lifts, so the resting frame reads as contact and the floating one
             // reads as a product shot.
@@ -2759,7 +3308,7 @@ sun.shadow.mapSize.set(2048, 2048)
         }
 
         if (settled && !this.cfg.pathTrace && this.cfg.scramble !== false && !this.cfg.freeze &&
-            !this.turn && !this.turnControls)
+            !this.portal?.active && !this.turn && !this.turnControls)
             this.pickMove()
 
         // The self-shadow direction is view-space, so it is stale the moment
@@ -2807,6 +3356,61 @@ sun.shadow.mapSize.set(2048, 2048)
             this.tracing = this.stillFrames > REST_FRAMES_BEFORE_TRACE
         }
 
+        // `?world=sand` walks in by itself once the intro has finished, so the
+        // transition can be filmed without a pointer.
+        if (this.cfg.world && !this.autoEntered && this.age > REST_SECONDS + RISE_SECONDS + 0.3) {
+            this.autoEntered = true
+            const named: Record<string, number> = { grass: 0, lava: 1, snow: 2, ice: 3, sand: 4, brick: 5 }
+            const face = named[this.cfg.world]
+            if (face !== undefined) this.enterWorldByFace(face, this.cfg.tile9 ?? 4)
+        }
+
+        // --- the trip into a face ---------------------------------------
+        //
+        // While diving, the CUBE still paints: the whole point is that the tile
+        // stays on screen, filling more of it each frame, until it is all there
+        // is. Only once the cut happens does the portal take the frame over.
+        //
+        // It also has to run before the tracer gets a look in. A path-traced
+        // frame of a cube that is 2 cm from the lens is both wrong and slow, and
+        // the pose is changing every frame anyway.
+        if (this.portal?.active) {
+            // How far down the page the reader is. The background parallaxes
+            // against it — see Portal's "there" branch for why that is the whole
+            // justification for rendering a background in 3D.
+            /*
+             * Only drive the scroll when the document ACTUALLY scrolls.
+             *
+             * Reading `window.scrollY` unconditionally means a page with no
+             * overflow reports 0 every frame, which silently overwrites anything
+             * set from outside — a harness, a demo, a scrollytelling library
+             * driving it by hand. The parallax then measures as dead when it is
+             * merely being reset sixty times a second, which is exactly how it
+             * first measured: mean pixel difference 0.00 between the top and the
+             * bottom of the page.
+             */
+            if (typeof window !== "undefined") {
+                const range = document.documentElement.scrollHeight - window.innerHeight
+                if (range > 8) this.portal.setScroll(window.scrollY / range)
+            }
+            const painted = this.portal.update(dt, Math.max(1, this.width) / Math.max(1, this.height))
+            this.frames++
+            if (typeof window !== "undefined") {
+                ;(window as any).__frames = this.frames
+                ;(window as any).__portal = this.portal
+            }
+            if (painted) return
+            // Pull focus onto the tile as we fall toward it. See
+            // `Portal.focusDistance` — without this the cut hands a lens-blurred
+            // frame to a sharp one, and it measures as a texel-density error.
+            const focus = this.portal.focusDistance()
+            if (focus > 0) this.setFocus(focus)
+            // still diving: fall through and let the cube draw itself
+            if (this.composer) this.composer.render()
+            else this.renderer.render(this.scene, this.camera)
+            return
+        }
+
         if (this.tracing && this.tracer) {
             // The fake contact blob is a stand-in for a shadow we could not
             // afford. Traced, the shadow is real, so the stand-in has to go or
@@ -2835,7 +3439,24 @@ sun.shadow.mapSize.set(2048, 2048)
             // the object turns — and turning is the thing under test. With the
             // camera here the harness can project a specific tile's own centre
             // and follow it.
-            w.__cube = { scene: this.scene, cubies: this.cubies, group: this.group, camera: this.camera, pivot: this.pivot }
+            // Built ONCE, not per frame.
+            //
+            // These are harness handles and every one of them was being rebuilt
+            // sixty times a second — an object literal, plus a `.map()` over the
+            // face sets allocating a fresh array of six strings. Measured after
+            // adding it: a single v2 drag frame of 1738 ms against a previous
+            // worst of 19. Garbage in the render loop is not a small cost, and
+            // it is invisible until something profiles the loop rather than the
+            // renderer.
+            //
+            // `handlesDirty` is set by build(), which is the only thing that can
+            // change what these point at.
+            if (this.handlesDirty) {
+                this.handlesDirty = false
+                w.__cube = { scene: this.scene, cubies: this.cubies, group: this.group, camera: this.camera, pivot: this.pivot }
+                w.__cubeScene = this
+                w.__cfg = { world: this.cfg.world, faces: this.cfg.faceSets?.map((f) => f.slug) }
+            }
             // the harness waits on this, so it never shoots mid-rise
             w.__settled = this.age > REST_SECONDS + RISE_SECONDS + 0.4
             w.__pt = this.tracer
@@ -2938,6 +3559,8 @@ interface MetallicCubeProps {
     aoThickness?: number
     pixelRatio?: number
     pixelBudget?: number
+    world?: string
+    tile9?: number
     segments?: number
     disp?: number
     pom?: number
@@ -2999,6 +3622,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         segments,
         pixelRatio,
         pixelBudget,
+        world,
+        tile9,
         disp,
         pom,
         style,
@@ -3057,6 +3682,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         segments,
         pixelRatio,
         pixelBudget,
+        world,
+        tile9,
         disp,
         pom,
     }
@@ -3143,6 +3770,8 @@ export default function MetallicCube(props: MetallicCubeProps) {
         segments,
         pixelRatio,
         pixelBudget,
+        world,
+        tile9,
         disp,
         pom,
     ])

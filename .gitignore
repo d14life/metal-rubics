@@ -8,3 +8,6 @@ tsconfig.tsbuildinfo
 
 # The screenshot harness writes hundreds of MB. A curated set lives in docs/.
 shots/
+
+# A different project living in this folder — 934 files, ~1 GB. Not this repo.
+_b3d/
