@@ -43,6 +43,7 @@ Useful URL switches: `?world=grass|lava|snow|ice|sand|brick` · `?tile9=0..8`
 | `HANDOFF.md` | How to pick the work up: the harness commands, the open items, the traps. |
 | `NOTES.md` | The measured log. Long. Every section is a mistake someone already paid for. |
 | `CLAUDE.md` | The working rules the repo runs under. Not decoration. |
+| `3D-PIPELINE-HANDBOOK.md` | The general 3D pipeline reference. Its section 00 routing table says which skill to reach for. |
 | `_gates/LEDGER-*.md` | Acceptance ledgers — what "done" meant, written before building, with results appended. |
 
 ---
