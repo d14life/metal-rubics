@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react"
 import MetalRubics from "./components/fx/MetalRubics"
+import S101Sign from "./components/fx/S101Sign"
+import S101Turntable from "./components/fx/S101Turntable"
 import Picker from "./picker/Picker"
 import DEFAULT_FACE_SETS from "./faceSets.json"
+import SIGN_LOOKS from "./signLooks.json"
 import type { Env, FaceSet } from "./types"
 
 const COPY = {
@@ -13,10 +16,19 @@ const COPY = {
 // and compare. Read once at load; the shipping frame passes none of them.
 const q = new URLSearchParams(location.search)
 const num = (k: string, d?: number) => (q.has(k) ? Number(q.get(k)) : d)
+// `?model=s101` puts the 101 solutions sign in the cube's place, wearing the
+// same six FaceMaterials so the picker works on it unchanged.
+const MODEL = q.get("model") ?? "cube"
 
 export default function App({ v2 = false }: { v2?: boolean }) {
   const [lang, setLang] = useState<"ru" | "en">("ru")
-  const [sets, setSets] = useState<FaceSet[]>(DEFAULT_FACE_SETS as FaceSet[])
+  // `?look=ice` starts the sign on glass rather than on the cube's six worlds.
+  // The cube's sets are a terrible first impression for a sign — grass and lava
+  // on a piece of signage — and ice is what this one is actually made of.
+  const LOOK = q.get("look") ?? (MODEL === "s101" ? "ice" : "")
+  const START = (SIGN_LOOKS.find((l) => l.name === LOOK)?.sets as FaceSet[] | undefined)
+    ?? (DEFAULT_FACE_SETS as FaceSet[])
+  const [sets, setSets] = useState<FaceSet[]>(START)
   // `?hdri=none` falls back to the painted gradient, which is the A/B that
   // shows what real HDR lighting is actually worth.
   const [env, setEnv] = useState<Env>({
@@ -55,6 +67,11 @@ export default function App({ v2 = false }: { v2?: boolean }) {
       </header>
 
       <div className="stage">
+        {MODEL === "s101" && q.get("render") === "1" ? (
+          <S101Turntable />
+        ) : MODEL === "s101" ? (
+          <S101Sign sets={sets} env={env} tile={num("tile", 1)} pomScale={num("pom", 1)} />
+        ) : (
         <MetalRubics
           colorMode="materials"
           gap={3}
@@ -103,6 +120,7 @@ export default function App({ v2 = false }: { v2?: boolean }) {
           freeze={q.get("freeze") === "1"}
           poseFace={q.has("face") ? Number(q.get("face")) : undefined}
         />
+        )}
       </div>
 
       {/* Photographic finish. Deliberately CSS and not a render pass: anything

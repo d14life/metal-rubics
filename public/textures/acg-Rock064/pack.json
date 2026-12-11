@@ -1,0 +1,20 @@
+{
+  "slug": "acg-Rock064",
+  "src": "acg",
+  "id": "Rock064",
+  "name": "Rock 064",
+  "category": "Rock",
+  "mm": null,
+  "link": "https://ambientcg.com/a/Rock064",
+  "author": "ambientCG",
+  "maps": {
+    "color": "textures/acg-Rock064/color.webp",
+    "roughness": "textures/acg-Rock064/roughness.webp",
+    "normal": "textures/acg-Rock064/normal.webp",
+    "ao": "textures/acg-Rock064/ao.webp",
+    "height": "textures/acg-Rock064/height.webp",
+    "metalness": "textures/acg-Rock064/metalness.webp"
+  },
+  "bytes": 1000066,
+  "syntheticMetalness": true
+}

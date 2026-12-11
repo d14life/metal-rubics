@@ -1,0 +1,20 @@
+{
+  "slug": "ph-plywood",
+  "src": "ph",
+  "id": "plywood",
+  "name": "Plywood",
+  "category": "Wood",
+  "mm": 499.999940395355,
+  "link": "https://polyhaven.com/a/plywood",
+  "author": "Rob Tuytel",
+  "maps": {
+    "color": "textures/ph-plywood/color.webp",
+    "roughness": "textures/ph-plywood/roughness.webp",
+    "normal": "textures/ph-plywood/normal.webp",
+    "ao": "textures/ph-plywood/ao.webp",
+    "height": "textures/ph-plywood/height.webp",
+    "metalness": "textures/ph-plywood/metalness.webp"
+  },
+  "bytes": 1244204,
+  "syntheticMetalness": true
+}

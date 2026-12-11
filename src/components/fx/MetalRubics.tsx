@@ -307,7 +307,7 @@ const DEFAULTS = {
 
 // Face order is +x, -x, +y, -y, +z, -z — the classic sticker colours in that
 // order.
-const FACE_AXIS: Array<[number, number, number]> = [
+export const FACE_AXIS: Array<[number, number, number]> = [
     [1, 0, 0],
     [-1, 0, 0],
     [0, 1, 0],
@@ -1213,7 +1213,7 @@ export function gradeAlbedo(m: THREE.MeshPhysicalMaterial, set: FaceSet, height:
  * one. Slider drags must not hit the network, which is why scalars are applied
  * separately from maps: only a change of `slug` reloads anything.
  */
-class FaceMaterial {
+export class FaceMaterial {
     readonly mat: THREE.MeshPhysicalMaterial
     private slug = ""
     private maps: THREE.Texture[] = []

@@ -38,7 +38,16 @@ type Asset = {
 /** The maps a material needs. AO is derived at bake time where a pack ships none. */
 const COMPLETE = ["color", "roughness", "normal", "height"]
 
-const FACE_NAMES = ["+X right", "−X left", "+Y top", "−Y bottom", "+Z front", "−Z back"]
+/**
+ * Slot labels. The cube's are its six faces; the sign routes the same six slots
+ * differently (its wordmark takes the never-seen back slot so it can differ from
+ * the numerals), so cube names on the sign point at the wrong thing — which is
+ * exactly how you end up unable to find where `solutions` is set.
+ */
+const CUBE_FACES = ["+X right", "−X left", "+Y top", "−Y bottom", "+Z front", "−Z back"]
+const SIGN_FACES = ["101", "solutions"]
+const FACE_NAMES =
+    new URLSearchParams(location.search).get("model") === "s101" ? SIGN_FACES : CUBE_FACES
 
 /** Sliders, in the order they matter when a material looks wrong. */
 const KNOBS: Array<{ key: keyof FaceSet; label: string; min: number; max: number; step: number; hint: string }> = [
@@ -243,7 +252,7 @@ export default function Picker({
             </div>
 
             <div className="pk-faces">
-                {sets.map((s, i) => (
+                {sets.slice(0, FACE_NAMES.length).map((s, i) => (
                     <button key={i} className="pk-face" aria-pressed={i === face} onClick={() => setFace(i)}>
                         <img src={thumbFor(s.slug)} alt="" />
                         <span className="pk-face-n">{FACE_NAMES[i]}</span>

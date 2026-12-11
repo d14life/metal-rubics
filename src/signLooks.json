@@ -1,0 +1,70 @@
+[
+  {
+    "name": "ice",
+    "note": "Clear ice. Albedo washed to near-white on purpose \u2014 a photographic ice pack as base colour reads as dark mottled slate. attenuation* is the volume absorption: the 101 is thick so it takes a short distance and goes blue with depth; solutions is a thin plate so it takes a long one and stays clear. Path tracer only.",
+    "sets": [
+      {
+        "face": "101",
+        "slug": "acg-Ice003",
+        "repeat": 0.9,
+        "gain": 2.4,
+        "sat": 0.0,
+        "contrast": 0.45,
+        "rough": 0.045,
+        "normal": 0.55,
+        "height": 1,
+        "metal": 0,
+        "envInt": 2.2,
+        "clearcoat": 1,
+        "clearcoatRough": 0.03,
+        "transmission": 0.97,
+        "thickness": 0.42,
+        "ior": 1.31,
+        "sheen": 0,
+        "sheenTint": "#ffffff",
+        "flow": [
+          0,
+          0
+        ],
+        "windNormal": [
+          0,
+          0
+        ],
+        "pom": 0.04,
+        "attenuationColor": "#5fa3d8",
+        "attenuationDistance": 0.55
+      },
+      {
+        "face": "solutions",
+        "slug": "acg-Ice003",
+        "repeat": 1.4,
+        "gain": 2.7,
+        "sat": 0.0,
+        "contrast": 0.4,
+        "rough": 0.03,
+        "normal": 0.4,
+        "height": 1,
+        "metal": 0,
+        "envInt": 2.5,
+        "clearcoat": 1,
+        "clearcoatRough": 0.02,
+        "transmission": 0.95,
+        "thickness": 0.16,
+        "ior": 1.31,
+        "sheen": 0,
+        "sheenTint": "#ffffff",
+        "flow": [
+          0,
+          0
+        ],
+        "windNormal": [
+          0,
+          0
+        ],
+        "pom": 0.02,
+        "attenuationColor": "#9ccbe8",
+        "attenuationDistance": 1.1
+      }
+    ]
+  }
+]

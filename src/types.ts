@@ -41,6 +41,19 @@ export type FaceSet = {
    * dark side on the ridges.
    */
   pomShadow?: number
+  /**
+   * Volume absorption, the way Blender's Volume Absorption node does it: light
+   * loses this colour the further it travels INSIDE the solid, so a thick part
+   * goes deep blue while a thin edge stays clear. It is the difference between
+   * glass that happens to be tinted and ice that has depth — and it is the one
+   * thing a surface-only material cannot fake, because the effect depends on
+   * path length through the object, not on which pixel you are looking at.
+   *
+   * Raster ignores both; the path tracer honours them.
+   */
+  attenuationColor?: string
+  /** Distance in world units over which attenuationColor is fully absorbed. */
+  attenuationDistance?: number
   /** UV drift per second: [u, v]. Moves every map, so relief moves too. */
   flow: [number, number]
   /** UV drift on the normal map only — reads as wind, not as sliding. */
